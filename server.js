@@ -6,6 +6,7 @@ const Parser = require('rss-parser');
 const cheerio = require('cheerio');
 const cron = require('node-cron');
 const db = require('./db');
+const telegramPlugin = require('./telegramVideoPlugin');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -323,6 +324,15 @@ async function procesarCampana(campanaId) {
       console.log(`Ejecutando campaña: "${campana.nombre}" (Feed: ${campana.url_feed})`);
 
       try {
+        if (telegramPlugin.esFuenteTelegram(campana.url_feed)) {
+          const tgResult = await telegramPlugin.ejecutarCampanaTelegram(campana, db);
+          purgarNoticiasAntiguas(5);
+          console.log(
+            `Campaña Telegram "${campana.nombre}" finalizada. Importados: ${tgResult.importados}, omitidos: ${tgResult.omitidos}, rechazados: ${tgResult.rechazados}`
+          );
+          return resolve(tgResult);
+        }
+
         // Obtener la API key de Gemini y Z.ai para ver si podemos reformular
         const [apiKeyRow, zaiKeyRow] = await Promise.all([
           new Promise((res) => {
@@ -1338,11 +1348,12 @@ app.get('/api/admin/campanas', (req, res) => {
 
 // Crear campaña
 app.post('/api/admin/campanas', (req, res) => {
-  const { nombre, url_feed, categoria_id, frecuencia_minutos, limite_por_ejecucion, auto_reformular, auto_publicar } = req.body;
+  const { nombre, url_feed, categoria_id, frecuencia_minutos, limite_por_ejecucion, estado, auto_reformular, auto_publicar } = req.body;
+  const estadoFinal = estado === 'pausada' ? 'pausada' : 'activa';
   db.run(`
     INSERT INTO campanas (nombre, url_feed, categoria_id, frecuencia_minutos, limite_por_ejecucion, estado, auto_reformular, auto_publicar)
-    VALUES (?, ?, ?, ?, ?, 'activa', ?, ?)
-  `, [nombre, url_feed, categoria_id, frecuencia_minutos, limite_por_ejecucion, auto_reformular, auto_publicar], function(err) {
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `, [nombre, url_feed, categoria_id, frecuencia_minutos, limite_por_ejecucion, estadoFinal, auto_reformular, auto_publicar], function(err) {
     if (err) return res.status(500).json({ error: err.message });
     inicializarCronCampanas(); // Recargar programaciones cron
     res.json({ id: this.lastID, message: 'Campaña creada con éxito' });
@@ -2094,6 +2105,65 @@ app.put('/api/admin/categorias-bulk', (req, res) => {
       }
     });
   });
+});
+
+
+// --- APIs del Plugin Telegram Video News (Canales y Bots Apto Todo Público) ---
+
+app.get('/api/admin/telegram/presets', async (req, res) => {
+  try {
+    const defaultCat = await telegramPlugin.obtenerCategoriaEntretenimiento(db);
+    res.json({
+      recommended_channels: telegramPlugin.RECOMMENDED_CHANNELS,
+      cover_styles: telegramPlugin.COVER_STYLES,
+      tone_options: telegramPlugin.TONE_OPTIONS,
+      default_categoria: {
+        id: defaultCat ? defaultCat.id : null,
+        nombre: defaultCat ? defaultCat.nombre : 'Entretenimiento y Curiosidades',
+        slug: defaultCat ? defaultCat.slug : 'entretenimiento-y-curiosidades'
+      }
+    });
+  } catch (err) {
+    console.error('Error al cargar presets de Telegram:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/telegram/preview', async (req, res) => {
+  try {
+    const previewData = await telegramPlugin.previewCanalTelegram(req.body || {}, db);
+    res.json(previewData);
+  } catch (err) {
+    console.error('Error en preview de Telegram:', err);
+    res.status(400).json({ error: err.message || 'No se pudo obtener el video del canal o bot de Telegram.' });
+  }
+});
+
+app.post('/api/admin/telegram/publicar', async (req, res) => {
+  try {
+    const result = await telegramPlugin.publicarNoticiaTelegram(req.body || {}, db);
+    res.json({
+      message: 'Noticia con video y portada generada publicada con éxito.',
+      noticia: result
+    });
+  } catch (err) {
+    console.error('Error al publicar noticia de Telegram:', err);
+    res.status(400).json({ error: err.message || 'No se pudo publicar la noticia de Telegram.' });
+  }
+});
+
+app.post('/api/admin/telegram/importar-lote', async (req, res) => {
+  try {
+    const result = await telegramPlugin.importarLoteTelegram(req.body || {}, db);
+    purgarNoticiasAntiguas(5);
+    res.json({
+      message: `Importación finalizada: ${result.importados} publicadas, ${result.omitidos} ya existentes, ${result.rechazados} bloqueadas por filtro de seguridad.`,
+      ...result
+    });
+  } catch (err) {
+    console.error('Error en importación por lote de Telegram:', err);
+    res.status(400).json({ error: err.message || 'Error al importar lote desde Telegram.' });
+  }
 });
 
 

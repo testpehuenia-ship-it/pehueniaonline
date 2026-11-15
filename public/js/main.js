@@ -756,8 +756,20 @@ document.addEventListener('DOMContentLoaded', () => {
       const imagen = getOptimizedImageUrl(rawImg, 900, 80);
       const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
       
-      let badgeHtml = noticia.url_original ? `<span class="editorial-tag"><a href="${noticia.url_original}" target="_blank"><i class="fa-solid fa-link"></i> Fuente Original</a></span>` : '';
- 
+      const esVideoSinLinks = noticia.url_original && (
+        String(noticia.url_original).startsWith('tg-video:') ||
+        /t\.me|telegram\.me|telegram\.dog|^tg:/i.test(String(noticia.url_original))
+      );
+      let badgeHtml = (noticia.url_original && !esVideoSinLinks)
+        ? `<span class="editorial-tag"><a href="${noticia.url_original}" target="_blank"><i class="fa-solid fa-link"></i> Fuente Original</a></span>`
+        : '';
+      const tieneVideoEmbebido = noticia.contenido && String(noticia.contenido).includes('tgvn-video-stage');
+      const mainImageHtml = tieneVideoEmbebido
+        ? ''
+        : `<div class="article-main-image">
+          <img src="${imagen}" alt="${noticia.titulo}" fetchpriority="high" decoding="async">
+        </div>`;
+
       elements.articleDetailContent.innerHTML = `
         <div class="article-header">
           <div class="article-meta-top">
@@ -779,9 +791,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>
         </div>
         
-        <div class="article-main-image">
-          <img src="${imagen}" alt="${noticia.titulo}" fetchpriority="high" decoding="async">
-        </div>
+        ${mainImageHtml}
         
         <div class="article-body">
           ${noticia.contenido}

@@ -25,6 +25,7 @@
       <li id="menu-publicidad"><a href="#"><i class="fa-solid fa-rectangle-ad"></i> Publicidad</a></li>
       <li id="menu-categorias"><a href="#"><i class="fa-solid fa-folder-tree"></i> Categorías</a></li>
       <li id="menu-importer"><a href="importer.html"><i class="fa-solid fa-download"></i> Content Importer v3.3</a></li>
+      <li id="menu-telegram"><a href="#"><i class="fa-brands fa-telegram"></i> Telegram Videos</a></li>
       <li id="menu-config"><a href="#"><i class="fa-solid fa-gears"></i> SEO Config / Gemini</a></li>
       <li><a href="/" target="_blank"><i class="fa-solid fa-globe"></i> Ver Web Pública</a></li>
     </ul>
@@ -96,6 +97,11 @@
               <i class="fa-solid fa-rectangle-ad action-icon"></i>
               <h3>Publicidad</h3>
               <p>Banners</p>
+            </div>
+            <div class="action-card" onclick="document.getElementById('menu-telegram').click()">
+              <i class="fa-brands fa-telegram action-icon" style="color:#0088cc"></i>
+              <h3>Telegram Videos</h3>
+              <p>Curiosidades</p>
             </div>
             <div class="action-card">
               <i class="fa-solid fa-comments action-icon" style="color:var(--text-muted)"></i>
@@ -786,6 +792,213 @@
         </div>
       </div>
 
+      <!-- 2D. SECCIÓN TELEGRAM VIDEO NEWS (ESTILO CONTENT IMPORTER) -->
+      <div id="section-telegram" style="display: none;">
+        <!-- Banner de Reglas Editoriales -->
+        <div class="panel-card" style="margin-bottom: 18px; border-left: 4px solid #16a34a; background: #f0fdf4; padding: 14px 18px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <div>
+              <strong style="color:#166534; font-size:0.9rem;">
+                <i class="fa-solid fa-shield-halved"></i> Filtro Activo:
+              </strong>
+              <span style="font-size:0.84rem; color:#14532d; font-weight:600;">
+                Solo videos aptos todo público • Sin links • Bloqueo de juego/apuestas, pagos y plataformas prohibidas • Portada HD 1280×720 y título con gancho
+              </span>
+            </div>
+            <span class="badge badge-published" style="font-size:0.74rem;">
+              <i class="fa-solid fa-check-circle"></i> Default: Entretenimiento y Curiosidades
+            </span>
+          </div>
+        </div>
+
+        <!-- Contenedor Principal de Campañas de Telegram (Idéntico a Content Importer v3.3) -->
+        <div class="panel-card" style="margin-bottom: 20px;">
+          <div class="panel-header">
+            <div class="panel-title">
+              <i class="fa-brands fa-telegram" style="color:#0088cc;"></i> Campañas de Auto-Importación Telegram (Canales y Bots)
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-nueva-campana-tg">
+              <i class="fa-solid fa-plus"></i> Agregar Nueva Campaña
+            </button>
+          </div>
+
+          <div id="tg-status-banner" style="display:none; margin-bottom:14px; padding:12px 16px; border-radius:6px; font-size:0.88rem;"></div>
+
+          <div class="table-wrapper">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Nombre de la Campaña</th>
+                  <th>Canal o Bot</th>
+                  <th>Categoría Destino</th>
+                  <th>Publicación por Defecto</th>
+                  <th>Frecuencia</th>
+                  <th>IA Auto-Reformular</th>
+                  <th>Última Ejecución</th>
+                  <th>Estado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="tg-campanas-table-body">
+                <tr><td colspan="9" style="text-align:center; color:var(--text-muted);">Cargando campañas de Telegram...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Probador Manual / Vista Previa Individual Opcional -->
+        <details class="panel-card" style="margin-bottom: 24px;">
+          <summary style="cursor:pointer; font-weight:700; display:flex; align-items:center; justify-content:space-between; list-style:none;">
+            <span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--color-primary);"></i> Probador Manual de Video, Portada HD 1280×720 y Vista Previa</span>
+            <span style="font-size:0.78rem; color:var(--text-muted); font-weight:500;">Desplegar para probar un canal o publicar manualmente</span>
+          </summary>
+
+          <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-color);">
+            <div style="margin-bottom: 14px;">
+              <span style="display:block; font-size:0.8rem; font-weight:600; color:var(--text-muted); margin-bottom:8px;">
+                Canales públicos de curiosidades recomendados (clic para probar):
+              </span>
+              <div id="tg-quick-channels" style="display:flex; flex-wrap:wrap; gap:8px;">
+                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@UnDatoCurioso">@UnDatoCurioso</button>
+                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@SabiasQue">@SabiasQue</button>
+                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@SabiasQueOficial">@SabiasQueOficial</button>
+                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@Curiosidades">@Curiosidades</button>
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:14px;">
+              <div class="form-group">
+                <label for="tg-channel-input">Canal de Telegram o URL</label>
+                <input type="text" id="tg-channel-input" class="form-control" placeholder="@UnDatoCurioso, t.me/s/canal o bot:TOKEN" value="@UnDatoCurioso">
+              </div>
+
+              <div class="form-group">
+                <label for="tg-bot-token">Token de Bot (Opcional)</label>
+                <div style="display:flex; gap:6px;">
+                  <input type="password" id="tg-bot-token" class="form-control" placeholder="123456:ABC-DEF..." autocomplete="off">
+                  <button type="button" id="btn-tg-toggle-token" class="btn btn-secondary" title="Mostrar u ocultar token" style="padding:0 12px;">
+                    <i class="fa-regular fa-eye"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="tg-categoria">Categoría Destino</label>
+                <select id="tg-categoria" class="form-control"></select>
+              </div>
+
+              <div class="form-group">
+                <label for="tg-cover-style">Estilo de Portada HD</label>
+                <select id="tg-cover-style" class="form-control">
+                  <option value="viral_red">Rojo Viral (Impacto Diario)</option>
+                  <option value="curious_yellow">Amarillo Curioso (Sabías Que)</option>
+                  <option value="science_cyan">Cian Ciencia &amp; Tech</option>
+                  <option value="neon_purple">Neón Entretenimiento</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="tg-tone">Tono de Redacción</label>
+                <select id="tg-tone" class="form-control">
+                  <option value="fun_curious">Divertido y Curioso (Entretenimiento)</option>
+                  <option value="news_viral">Periodístico de Impacto (Alto CTR)</option>
+                  <option value="social_hook">Gancho Ágil (Estilo Viral)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="tg-estado">Estado al Publicar</label>
+                <select id="tg-estado" class="form-control">
+                  <option value="publicado">Publicado inmediatamente</option>
+                  <option value="borrador">Guardar como Borrador</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="tg-limit">Límite de Videos (1-10)</label>
+                <input type="number" id="tg-limit" class="form-control" min="1" max="10" value="3">
+              </div>
+
+              <div class="form-group" style="display:flex; flex-direction:column; justify-content:center; gap:8px; padding-top:16px;">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:500;">
+                  <input type="checkbox" id="tg-cover-play" checked>
+                  Ícono Play en portada
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:500;">
+                  <input type="checkbox" id="tg-ai-enabled" checked>
+                  Reformular con IA (Gemini)
+                </label>
+              </div>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:12px; margin-top:14px;">
+              <button type="button" id="btn-tg-preview" class="btn btn-primary">
+                <i class="fa-solid fa-wand-magic-sparkles"></i> Scrapear Video y Generar Portada
+              </button>
+              <button type="button" id="btn-tg-importar-lote" class="btn btn-success">
+                <i class="fa-solid fa-bolt"></i> Importar Lote Ahora
+              </button>
+            </div>
+
+            <!-- Vista Previa y Edición antes de Publicar -->
+            <div id="tg-preview-stage" style="display: none; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border-color);">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+                <div>
+                  <h3 style="margin:0; font-size:1.05rem;"><i class="fa-solid fa-film"></i> Vista Previa y Edición de Noticia</h3>
+                  <p id="tg-channel-summary" style="margin:4px 0 0 0; font-size:0.85rem; color:var(--text-muted);"></p>
+                  <p id="tg-rejected-summary" style="margin:4px 0 0 0; font-size:0.8rem; color:#b45309; display:none;"></p>
+                </div>
+                <div style="min-width:260px;">
+                  <label for="tg-video-selector" style="display:block; font-size:0.75rem; font-weight:700; margin-bottom:4px;">Video scrapeado seleccionado:</label>
+                  <select id="tg-video-selector" class="form-control"></select>
+                </div>
+              </div>
+
+              <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:20px; align-items:start;">
+                <div style="display:flex; flex-direction:column; gap:14px;">
+                  <div>
+                    <span style="display:block; font-size:0.8rem; font-weight:700; margin-bottom:6px;">
+                      <i class="fa-regular fa-image"></i> Portada Generada (1280×720)
+                    </span>
+                    <img id="tg-preview-cover" src="" alt="Portada generada" style="width:100%; border-radius:8px; border:1px solid var(--border-color); display:block; background:#111;">
+                  </div>
+                  <div>
+                    <span style="display:block; font-size:0.8rem; font-weight:700; margin-bottom:6px;">
+                      <i class="fa-solid fa-play"></i> Video Scrapeado (Sin links externos)
+                    </span>
+                    <video id="tg-preview-video" controls playsinline preload="metadata" style="width:100%; max-height:320px; border-radius:8px; background:#000; display:block;"></video>
+                  </div>
+                </div>
+
+                <div style="display:flex; flex-direction:column; gap:12px;">
+                  <div class="form-group" style="margin:0;">
+                    <label for="tg-edit-title">Título con Gancho (Estilo Noticias)</label>
+                    <input type="text" id="tg-edit-title" class="form-control">
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label for="tg-edit-lead">Copete / Bajada</label>
+                    <textarea id="tg-edit-lead" class="form-control" rows="2"></textarea>
+                  </div>
+                  <div class="form-group" style="margin:0;">
+                    <label for="tg-edit-body">Cuerpo de la Noticia (HTML limpio, sin links)</label>
+                    <textarea id="tg-edit-body" class="form-control" rows="7" style="font-family:monospace; font-size:0.82rem;"></textarea>
+                  </div>
+                  <div>
+                    <span style="display:block; font-size:0.8rem; font-weight:600; color:var(--text-muted); margin-bottom:6px;">Etiquetas sugeridas:</span>
+                    <div id="tg-preview-hashtags" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+                  </div>
+                  <div style="display:flex; justify-content:flex-end;">
+                    <button type="button" id="btn-tg-publicar" class="btn btn-success" style="font-weight:700;">
+                      <i class="fa-solid fa-paper-plane"></i> Publicar Noticia en el Diario
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
     </main>
   </div>
 
@@ -1066,7 +1279,107 @@
     </div>
   </div>
 
+  <!-- ==========================================
+       MODAL: CREAR / EDITAR CAMPAÑA DE TELEGRAM
+       ========================================== -->
+  <div class="modal" id="modal-campana-tg">
+    <div class="modal-content" style="max-width: 600px;">
+      <div class="modal-header">
+        <h3 id="modal-campana-tg-title">Agregar Nueva Campaña</h3>
+        <button type="button" class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-campana-tg')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <form id="form-campana-tg">
+          <input type="hidden" id="tg-campana-id">
+
+          <div class="form-group">
+            <label for="tg-campana-nombre">Nombre de la Campaña</label>
+            <input type="text" id="tg-campana-nombre" class="form-control" placeholder="Ej: Curiosidades Telegram" required>
+          </div>
+
+          <div class="form-group">
+            <label for="tg-campana-feed">Nombre del Canal o Bot</label>
+            <input type="text" id="tg-campana-feed" class="form-control" placeholder="Ej: @UnDatoCurioso, https://t.me/s/SabiasQue o bot:123456:ABC..." required>
+            <div id="tg-modal-quick-channels" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
+              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@UnDatoCurioso" data-name="Dato Curioso (@UnDatoCurioso)" style="padding:3px 8px; font-size:0.72rem;">@UnDatoCurioso</button>
+              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@SabiasQue" data-name="¿Sabías que? (@SabiasQue)" style="padding:3px 8px; font-size:0.72rem;">@SabiasQue</button>
+              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@SabiasQueOficial" data-name="Sabías Que Oficial" style="padding:3px 8px; font-size:0.72rem;">@SabiasQueOficial</button>
+              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@Curiosidades" data-name="Curiosidades Telegram" style="padding:3px 8px; font-size:0.72rem;">@Curiosidades</button>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+            <div class="form-group">
+              <label for="tg-campana-categoria">Categoría de Destino</label>
+              <select id="tg-campana-categoria" class="form-control" required></select>
+            </div>
+
+            <div class="form-group">
+              <label for="tg-campana-limite">Límite de Videos por Ejecución</label>
+              <input type="number" id="tg-campana-limite" class="form-control" value="3" min="1" max="20" required>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+            <div class="form-group">
+              <label for="tg-campana-frecuencia">Frecuencia de Importación</label>
+              <select id="tg-campana-frecuencia" class="form-control" required>
+                <option value="15">Cada 15 minutos</option>
+                <option value="30">Cada 30 minutos</option>
+                <option value="60" selected>Cada 1 hora</option>
+                <option value="120">Cada 2 horas</option>
+                <option value="240">Cada 4 horas</option>
+                <option value="360">Cada 6 horas</option>
+                <option value="720">Cada 12 horas</option>
+                <option value="1440">Cada 24 horas</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="tg-campana-estado">Estado de la Campaña</label>
+              <select id="tg-campana-estado" class="form-control" required>
+                <option value="activa">Activa</option>
+                <option value="pausada">Pausada</option>
+              </select>
+            </div>
+          </div>
+
+          <hr style="border: none; border-top: 1px solid var(--border-color); margin: 16px 0;">
+
+          <!-- Comportamiento e Inteligencia Artificial -->
+          <div style="display: flex; flex-direction: column; gap: 12px; background-color: var(--admin-bg-main); padding: 16px; border-radius: var(--border-radius)">
+            <h4 style="font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">Comportamiento e Inteligencia Artificial</h4>
+
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <input type="checkbox" id="tg-campana-auto-reformular" style="width: 16px; height: 16px; cursor: pointer;" checked>
+              <label for="tg-campana-auto-reformular" style="font-size: 0.8rem; font-weight: 600; cursor: pointer;">
+                Reformular Noticias con IA (Google Gemini)
+              </label>
+            </div>
+            <p style="font-size: 0.7rem; color: var(--text-muted); padding-left: 26px; margin-top: -6px;">
+              Crea título con gancho, cuerpo periodístico sin links y portada HD 1280×720, aplicando filtro estricto Apto Todo Público (bloquea juego, pagos y plataformas prohibidas).
+            </p>
+
+            <div style="display: flex; align-items: center; gap: 10px; margin-top: 6px;">
+              <input type="checkbox" id="tg-campana-auto-publicar" style="width: 16px; height: 16px; cursor: pointer;">
+              <label for="tg-campana-auto-publicar" style="font-size: 0.8rem; font-weight: 600; cursor: pointer;">
+                Publicar Directamente al Importar
+              </label>
+            </div>
+            <p style="font-size: 0.7rem; color: var(--text-muted); padding-left: 26px; margin-top: -6px;">
+              Si se desmarca, se guardará en <strong>Borrador</strong> para poder revisarla, corregirla y publicarla manualmente. (Recomendado para pruebas).
+            </p>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" type="button" onclick="cerrarModal('modal-campana-tg')">Cancelar</button>
+        <button class="btn btn-success" type="submit" id="btn-guardar-campana-tg" form="form-campana-tg">Guardar Campaña</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Scripts JS -->
-  <script src="admin.js?v=2.2"></script>
+  <script src="admin.js?v=2.4"></script>
 </body>
 </html>

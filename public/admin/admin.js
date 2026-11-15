@@ -61,14 +61,57 @@ document.addEventListener('DOMContentLoaded', () => {
     tabNoticias: document.getElementById('menu-noticias'),
     tabPublicidad: document.getElementById('menu-publicidad'),
     tabCategorias: document.getElementById('menu-categorias'),
+    tabTelegram: document.getElementById('menu-telegram'),
     tabConfig: document.getElementById('menu-config'),
     
     sections: {
       inicio: document.getElementById('section-inicio'),
       noticias: document.getElementById('section-noticias'),
       publicidad: document.getElementById('section-publicidad'),
-      categorias: document.getElementById('section-categorias')
+      categorias: document.getElementById('section-categorias'),
+      telegram: document.getElementById('section-telegram')
     },
+
+    // Sección Telegram Video News
+    tgChannelInput: document.getElementById('tg-channel-input'),
+    tgBotToken: document.getElementById('tg-bot-token'),
+    btnTgToggleToken: document.getElementById('btn-tg-toggle-token'),
+    tgQuickChannels: document.getElementById('tg-quick-channels'),
+    tgCategoria: document.getElementById('tg-categoria'),
+    tgCoverStyle: document.getElementById('tg-cover-style'),
+    tgCoverPlay: document.getElementById('tg-cover-play'),
+    tgTone: document.getElementById('tg-tone'),
+    tgEstado: document.getElementById('tg-estado'),
+    tgLimit: document.getElementById('tg-limit'),
+    tgAiEnabled: document.getElementById('tg-ai-enabled'),
+    btnTgPreview: document.getElementById('btn-tg-preview'),
+    btnTgImportarLote: document.getElementById('btn-tg-importar-lote'),
+    btnNuevaCampanaTg: document.getElementById('btn-nueva-campana-tg'),
+    modalCampanaTgTitle: document.getElementById('modal-campana-tg-title'),
+    formCampanaTg: document.getElementById('form-campana-tg'),
+    tgCampanaId: document.getElementById('tg-campana-id'),
+    tgCampanaNombre: document.getElementById('tg-campana-nombre'),
+    tgCampanaFeed: document.getElementById('tg-campana-feed'),
+    tgModalQuickChannels: document.getElementById('tg-modal-quick-channels'),
+    tgCampanaCategoria: document.getElementById('tg-campana-categoria'),
+    tgCampanaLimite: document.getElementById('tg-campana-limite'),
+    tgCampanaFrecuencia: document.getElementById('tg-campana-frecuencia'),
+    tgCampanaEstado: document.getElementById('tg-campana-estado'),
+    tgCampanaAutoReformular: document.getElementById('tg-campana-auto-reformular'),
+    tgCampanaAutoPublicar: document.getElementById('tg-campana-auto-publicar'),
+    tgStatusBanner: document.getElementById('tg-status-banner'),
+    tgPreviewStage: document.getElementById('tg-preview-stage'),
+    tgChannelSummary: document.getElementById('tg-channel-summary'),
+    tgRejectedSummary: document.getElementById('tg-rejected-summary'),
+    tgVideoSelector: document.getElementById('tg-video-selector'),
+    tgPreviewCover: document.getElementById('tg-preview-cover'),
+    tgPreviewVideo: document.getElementById('tg-preview-video'),
+    tgEditTitle: document.getElementById('tg-edit-title'),
+    tgEditLead: document.getElementById('tg-edit-lead'),
+    tgEditBody: document.getElementById('tg-edit-body'),
+    tgPreviewHashtags: document.getElementById('tg-preview-hashtags'),
+    btnTgPublicar: document.getElementById('btn-tg-publicar'),
+    tgCampanasTableBody: document.getElementById('tg-campanas-table-body'),
 
     // Publicidad elements
     pubTableBody: document.getElementById('publicidad-table-body'),
@@ -124,6 +167,8 @@ document.addEventListener('DOMContentLoaded', () => {
       switchTab('publicidad');
     } else if (tabParam === 'categorias') {
       switchTab('categorias');
+    } else if (tabParam === 'telegram') {
+      switchTab('telegram');
     } else if (tabParam === 'config') {
       switchTab('inicio');
       abrirModal('modal-configuraciones');
@@ -153,6 +198,12 @@ document.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       switchTab('categorias');
     });
+    if (el.tabTelegram) {
+      el.tabTelegram.addEventListener('click', (e) => {
+        e.preventDefault();
+        switchTab('telegram');
+      });
+    }
     el.tabConfig.addEventListener('click', (e) => {
       e.preventDefault();
       abrirModal('modal-configuraciones');
@@ -248,10 +299,11 @@ document.addEventListener('DOMContentLoaded', () => {
     el.tabNoticias.classList.remove('active');
     el.tabPublicidad.classList.remove('active');
     el.tabCategorias.classList.remove('active');
+    if (el.tabTelegram) el.tabTelegram.classList.remove('active');
     
     // Ocultar todas las secciones
     Object.keys(el.sections).forEach(key => {
-      el.sections[key].style.display = 'none';
+      if (el.sections[key]) el.sections[key].style.display = 'none';
     });
 
     if (tabName === 'inicio') {
@@ -274,6 +326,11 @@ document.addEventListener('DOMContentLoaded', () => {
       el.sections.categorias.style.display = 'block';
       document.getElementById('page-title').textContent = 'Diseño de Portada por Categoría';
       fetchCategoriasConfigList();
+    } else if (tabName === 'telegram') {
+      if (el.tabTelegram) el.tabTelegram.classList.add('active');
+      if (el.sections.telegram) el.sections.telegram.style.display = 'block';
+      document.getElementById('page-title').textContent = 'Telegram Videos (Entretenimiento y Curiosidades)';
+      initTelegramSection();
     }
   }
 
@@ -342,6 +399,44 @@ document.addEventListener('DOMContentLoaded', () => {
           option.textContent = cat.nombre;
           el.filtroNoticiaCategoria.appendChild(option);
         });
+      }
+
+      if (el.tgCategoria) {
+        el.tgCategoria.innerHTML = '';
+        let defaultTgCatId = null;
+        categorias.forEach(cat => {
+          const option = document.createElement('option');
+          option.value = cat.id;
+          option.textContent = cat.nombre;
+          el.tgCategoria.appendChild(option);
+          const slug = (cat.slug || '').toLowerCase();
+          const nombre = (cat.nombre || '').toLowerCase();
+          if (!defaultTgCatId && (slug === 'entretenimiento-y-curiosidades' || nombre.includes('entretenimiento') || nombre.includes('curiosidades'))) {
+            defaultTgCatId = String(cat.id);
+          }
+        });
+        if (defaultTgCatId) {
+          el.tgCategoria.value = defaultTgCatId;
+        }
+      }
+
+      if (el.tgCampanaCategoria) {
+        el.tgCampanaCategoria.innerHTML = '';
+        let defaultModalCatId = null;
+        categorias.forEach(cat => {
+          const option = document.createElement('option');
+          option.value = cat.id;
+          option.textContent = cat.nombre;
+          el.tgCampanaCategoria.appendChild(option);
+          const slug = (cat.slug || '').toLowerCase();
+          const nombre = (cat.nombre || '').toLowerCase();
+          if (!defaultModalCatId && (slug === 'entretenimiento-y-curiosidades' || nombre.includes('entretenimiento') || nombre.includes('curiosidades'))) {
+            defaultModalCatId = String(cat.id);
+          }
+        });
+        if (defaultModalCatId) {
+          el.tgCampanaCategoria.value = defaultModalCatId;
+        }
       }
     } catch (e) {
       console.error('Error al cargar categorías');
@@ -1287,6 +1382,613 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Guardar elementos en la estructura del modal
   el.modalNoticiaTitle = document.getElementById('modal-noticia-title');
+
+  // ==========================================
+  // MÓDULO TELEGRAM VIDEO NEWS (APTO TODO PÚBLICO)
+  // ==========================================
+  let tgPreviewState = null;
+  let tgPresetsLoaded = false;
+
+  function esFuenteTelegramAdmin(urlFeed) {
+    const val = String(urlFeed || '').trim();
+    if (!val) return false;
+    return (
+      val.startsWith('@') ||
+      /^bot:\s*\d+:/i.test(val) ||
+      /^\d{5,15}:[A-Za-z0-9_-]{20,}$/.test(val) ||
+      /^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\//i.test(val) ||
+      /^tg:\/\//i.test(val)
+    );
+  }
+
+  function mostrarStatusTelegram(tipo, mensajeHtml) {
+    if (!el.tgStatusBanner) return;
+    const estilos = {
+      info: { bg: '#eff6ff', border: '#3b82f6', color: '#1e3a8a' },
+      success: { bg: '#f0fdf4', border: '#16a34a', color: '#166534' },
+      error: { bg: '#fef2f2', border: '#dc2626', color: '#991b1b' }
+    };
+    const st = estilos[tipo] || estilos.info;
+    el.tgStatusBanner.style.display = 'block';
+    el.tgStatusBanner.style.background = st.bg;
+    el.tgStatusBanner.style.borderLeft = `4px solid ${st.border}`;
+    el.tgStatusBanner.style.color = st.color;
+    el.tgStatusBanner.innerHTML = mensajeHtml;
+  }
+
+  function escapeHtmlAdmin(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getTelegramRequestParams(extra = {}) {
+    return {
+      channel_input: el.tgChannelInput ? el.tgChannelInput.value.trim() : '',
+      bot_token: el.tgBotToken ? el.tgBotToken.value.trim() : '',
+      categoria_id: el.tgCategoria && el.tgCategoria.value ? parseInt(el.tgCategoria.value, 10) : undefined,
+      cover_style: el.tgCoverStyle ? el.tgCoverStyle.value : 'viral_red',
+      cover_play_icon: el.tgCoverPlay ? el.tgCoverPlay.checked : true,
+      tone: el.tgTone ? el.tgTone.value : 'fun_curious',
+      estado: el.tgEstado ? el.tgEstado.value : 'publicado',
+      limit: el.tgLimit ? Math.max(1, Math.min(10, parseInt(el.tgLimit.value, 10) || 3)) : 3,
+      ai_enabled: el.tgAiEnabled ? el.tgAiEnabled.checked : true,
+      ...extra
+    };
+  }
+
+  async function initTelegramSection() {
+    if (!tgPresetsLoaded) {
+      try {
+        const res = await fetch('/api/admin/telegram/presets?_t=' + Date.now());
+        if (res.ok) {
+          const data = await res.json();
+          if (data.recommended_channels && el.tgQuickChannels) {
+            el.tgQuickChannels.innerHTML = data.recommended_channels
+              .map(
+                (ch) =>
+                  `<button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@${escapeHtmlAdmin(ch.slug)}" title="${escapeHtmlAdmin(ch.description)}">@${escapeHtmlAdmin(ch.slug)}</button>`
+              )
+              .join('');
+          }
+          if (data.recommended_channels && el.tgModalQuickChannels) {
+            el.tgModalQuickChannels.innerHTML = data.recommended_channels
+              .map(
+                (ch) =>
+                  `<button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@${escapeHtmlAdmin(ch.slug)}" data-name="${escapeHtmlAdmin(ch.label)}" title="${escapeHtmlAdmin(ch.description)}" style="padding:3px 8px; font-size:0.72rem;">@${escapeHtmlAdmin(ch.slug)}</button>`
+              )
+              .join('');
+          }
+          if (data.cover_styles && el.tgCoverStyle) {
+            const currentCover = el.tgCoverStyle.value;
+            el.tgCoverStyle.innerHTML = data.cover_styles
+              .map((s) => `<option value="${escapeHtmlAdmin(s.id)}">${escapeHtmlAdmin(s.label)}</option>`)
+              .join('');
+            if (currentCover) el.tgCoverStyle.value = currentCover;
+          }
+          if (data.tone_options && el.tgTone) {
+            const currentTone = el.tgTone.value;
+            el.tgTone.innerHTML = data.tone_options
+              .map((t) => `<option value="${escapeHtmlAdmin(t.id)}">${escapeHtmlAdmin(t.label)}</option>`)
+              .join('');
+            if (currentTone) el.tgTone.value = currentTone;
+          }
+          if (data.default_categoria && data.default_categoria.id && el.tgCategoria) {
+            el.tgCategoria.value = String(data.default_categoria.id);
+          }
+          tgPresetsLoaded = true;
+        }
+      } catch (e) {
+        console.warn('No se pudieron cargar los presets de Telegram:', e.message);
+      }
+    }
+    fetchTelegramCampanas();
+  }
+
+  async function scrapearTelegramPreview(videoIndex) {
+    const params = getTelegramRequestParams(videoIndex !== undefined ? { video_index: videoIndex } : {});
+    if (!params.channel_input && !params.bot_token) {
+      mostrarStatusTelegram('error', 'Ingresá un canal de Telegram (ej: <strong>@UnDatoCurioso</strong>) o un Token de Bot.');
+      return;
+    }
+
+    const originalText = el.btnTgPreview ? el.btnTgPreview.innerHTML : '';
+    if (el.btnTgPreview) {
+      el.btnTgPreview.disabled = true;
+      el.btnTgPreview.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Scrapeando y generando portada...';
+    }
+    mostrarStatusTelegram('info', '<i class="fa-solid fa-spinner fa-spin"></i> Conectando con Telegram, aplicando filtro <strong>Apto Todo Público (sin links ni juego/pagos)</strong> y creando portada HD 1280×720...');
+
+    try {
+      const res = await fetch('/api/admin/telegram/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'No se pudo previsualizar el canal/bot.');
+      }
+
+      tgPreviewState = data;
+      renderTelegramPreviewStage(data);
+      const modelLabel = data.news_package && data.news_package.model_used ? data.news_package.model_used : 'local';
+      mostrarStatusTelegram(
+        'success',
+        `<strong>¡Listo!</strong> Video apto todo público verificado, portada 1280×720 generada y redacción preparada (<code>${escapeHtmlAdmin(modelLabel)}</code>). Revisá o editá el título y hacé clic en <strong>Publicar Noticia en el Diario</strong>.`
+      );
+    } catch (err) {
+      mostrarStatusTelegram('error', `<strong>Atención:</strong> ${escapeHtmlAdmin(err.message)}`);
+    } finally {
+      if (el.btnTgPreview) {
+        el.btnTgPreview.disabled = false;
+        el.btnTgPreview.innerHTML = originalText;
+      }
+    }
+  }
+
+  function renderTelegramPreviewStage(data) {
+    if (!el.tgPreviewStage) return;
+    el.tgPreviewStage.style.display = 'block';
+
+    const ch = data.channel || {};
+    if (el.tgChannelSummary) {
+      el.tgChannelSummary.innerHTML = `Canal/Bot: <strong>${escapeHtmlAdmin(ch.title || ch.slug || 'Telegram')}</strong> • Videos aptos encontrados: <strong>${ch.total_found || 0}</strong>`;
+    }
+    if (el.tgRejectedSummary) {
+      if (ch.rejected_count > 0) {
+        const motivos = (ch.rejected_reasons || []).map((r) => escapeHtmlAdmin(r.motivo)).join(' | ');
+        el.tgRejectedSummary.style.display = 'block';
+        el.tgRejectedSummary.innerHTML = `<i class="fa-solid fa-shield-halved"></i> ${ch.rejected_count} video(s) bloqueados por filtro de seguridad: ${motivos}`;
+      } else {
+        el.tgRejectedSummary.style.display = 'none';
+      }
+    }
+
+    if (el.tgVideoSelector && Array.isArray(data.videos)) {
+      el.tgVideoSelector.innerHTML = '';
+      let selectedIdx = 0;
+      data.videos.forEach((v, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        const snippet = (v.clean_caption || `Video ${idx + 1}`).slice(0, 55);
+        opt.textContent = `#${idx + 1} (${v.duration || 'Clip'}) ${snippet}${snippet.length >= 55 ? '...' : ''}`;
+        if (data.video && v.post_id === data.video.post_id) {
+          selectedIdx = idx;
+        }
+        el.tgVideoSelector.appendChild(opt);
+      });
+      el.tgVideoSelector.value = String(selectedIdx);
+    }
+
+    if (el.tgPreviewCover) {
+      el.tgPreviewCover.src = data.cover_preview_url ? `${data.cover_preview_url}?t=${Date.now()}` : '';
+    }
+    if (el.tgPreviewVideo) {
+      const videoUrl = data.video ? data.video.video_url || '' : '';
+      el.tgPreviewVideo.src = videoUrl;
+      el.tgPreviewVideo.poster = data.cover_preview_url || '';
+      if (!videoUrl) {
+        el.tgPreviewVideo.setAttribute('title', 'Sin URL reproducible directa en este preview');
+      }
+    }
+
+    const pkg = data.news_package || {};
+    if (el.tgEditTitle) el.tgEditTitle.value = pkg.title || '';
+    if (el.tgEditLead) el.tgEditLead.value = pkg.lead || '';
+    if (el.tgEditBody) el.tgEditBody.value = pkg.body_html || '';
+
+    if (el.tgPreviewHashtags) {
+      const tags = Array.isArray(pkg.hashtags) ? pkg.hashtags : [];
+      el.tgPreviewHashtags.innerHTML = tags.length
+        ? tags
+            .map(
+              (t) =>
+                `<span style="background:#e2e8f0; color:#1e293b; padding:4px 10px; border-radius:999px; font-size:0.75rem; font-weight:600;">#${escapeHtmlAdmin(t)}</span>`
+            )
+            .join('')
+        : '<span style="font-size:0.78rem; color:var(--text-muted);">Sin etiquetas</span>';
+    }
+  }
+
+  async function publicarNoticiaDesdeTelegram() {
+    if (!tgPreviewState || !tgPreviewState.video) {
+      mostrarStatusTelegram('error', 'Primero hacé clic en <strong>Scrapear Video y Generar Portada</strong>.');
+      return;
+    }
+
+    const originalText = el.btnTgPublicar ? el.btnTgPublicar.innerHTML : '';
+    if (el.btnTgPublicar) {
+      el.btnTgPublicar.disabled = true;
+      el.btnTgPublicar.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Descargando video y publicando...';
+    }
+
+    try {
+      const params = getTelegramRequestParams();
+      const payload = {
+        video: tgPreviewState.video,
+        news_package: {
+          ...tgPreviewState.news_package,
+          title: el.tgEditTitle ? el.tgEditTitle.value.trim() : '',
+          lead: el.tgEditLead ? el.tgEditLead.value.trim() : '',
+          body_html: el.tgEditBody ? el.tgEditBody.value.trim() : ''
+        },
+        cover_url: tgPreviewState.cover_preview_url || '',
+        cover_style: params.cover_style,
+        cover_play_icon: params.cover_play_icon,
+        categoria_id: params.categoria_id,
+        estado: params.estado
+      };
+
+      const res = await fetch('/api/admin/telegram/publicar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Error al publicar la noticia.');
+      }
+
+      const n = data.noticia || {};
+      mostrarStatusTelegram(
+        'success',
+        `<strong>¡Noticia publicada!</strong> "${escapeHtmlAdmin(n.titulo)}" guardada en <strong>${escapeHtmlAdmin(n.categoria_nombre || 'Entretenimiento y Curiosidades')}</strong> (estado: ${escapeHtmlAdmin(n.estado)}). <a href="/" target="_blank" style="color:inherit; text-decoration:underline; font-weight:700;">Ver en el Diario</a>`
+      );
+    } catch (err) {
+      mostrarStatusTelegram('error', `<strong>Error al publicar:</strong> ${escapeHtmlAdmin(err.message)}`);
+    } finally {
+      if (el.btnTgPublicar) {
+        el.btnTgPublicar.disabled = false;
+        el.btnTgPublicar.innerHTML = originalText;
+      }
+    }
+  }
+
+  async function importarLoteDesdeTelegram() {
+    const params = getTelegramRequestParams();
+    if (!params.channel_input && !params.bot_token) {
+      mostrarStatusTelegram('error', 'Ingresá un canal de Telegram o un Token de Bot para importar.');
+      return;
+    }
+
+    const originalText = el.btnTgImportarLote ? el.btnTgImportarLote.innerHTML : '';
+    if (el.btnTgImportarLote) {
+      el.btnTgImportarLote.disabled = true;
+      el.btnTgImportarLote.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importando lote...';
+    }
+    mostrarStatusTelegram('info', `<i class="fa-solid fa-spinner fa-spin"></i> Scrapeando hasta ${params.limit} videos aptos todo público, generando portadas 1280×720 y redactando notas...`);
+
+    try {
+      const res = await fetch('/api/admin/telegram/importar-lote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'No se pudo completar la importación.');
+      }
+
+      const listaTitulos = (data.noticias || [])
+        .map((n) => `<li>${escapeHtmlAdmin(n.titulo)} <em>(${escapeHtmlAdmin(n.estado)})</em></li>`)
+        .join('');
+      mostrarStatusTelegram(
+        'success',
+        `<strong>${escapeHtmlAdmin(data.message)}</strong>${listaTitulos ? `<ul style="margin:8px 0 0 18px;">${listaTitulos}</ul>` : ''}`
+      );
+    } catch (err) {
+      mostrarStatusTelegram('error', `<strong>Error en importación:</strong> ${escapeHtmlAdmin(err.message)}`);
+    } finally {
+      if (el.btnTgImportarLote) {
+        el.btnTgImportarLote.disabled = false;
+        el.btnTgImportarLote.innerHTML = originalText;
+      }
+    }
+  }
+
+  function getDefaultEntretenimientoCatId() {
+    const match = categorias.find((cat) => {
+      const slug = (cat.slug || '').toLowerCase();
+      const nombre = (cat.nombre || '').toLowerCase();
+      return slug === 'entretenimiento-y-curiosidades' || nombre.includes('entretenimiento') || nombre.includes('curiosidades');
+    });
+    return match ? String(match.id) : (categorias[0] ? String(categorias[0].id) : '');
+  }
+
+  function normalizarFuenteTelegramModal(rawVal) {
+    const val = String(rawVal || '').trim();
+    if (!val) return '';
+    if (/^[A-Za-z0-9_]{3,}$/.test(val)) {
+      return '@' + val;
+    }
+    return val;
+  }
+
+  function abrirModalCampanaTg(campana = null) {
+    if (!el.formCampanaTg) return;
+    el.formCampanaTg.reset();
+
+    if (campana) {
+      if (el.modalCampanaTgTitle) el.modalCampanaTgTitle.textContent = 'Editar Campaña';
+      if (el.tgCampanaId) el.tgCampanaId.value = campana.id;
+      if (el.tgCampanaNombre) el.tgCampanaNombre.value = campana.nombre || '';
+      if (el.tgCampanaFeed) el.tgCampanaFeed.value = campana.url_feed || '';
+      if (el.tgCampanaCategoria) el.tgCampanaCategoria.value = String(campana.categoria_id || getDefaultEntretenimientoCatId());
+      if (el.tgCampanaLimite) el.tgCampanaLimite.value = campana.limite_por_ejecucion || 3;
+      if (el.tgCampanaFrecuencia) el.tgCampanaFrecuencia.value = String(campana.frecuencia_minutos || 60);
+      if (el.tgCampanaEstado) el.tgCampanaEstado.value = campana.estado === 'pausada' ? 'pausada' : 'activa';
+      if (el.tgCampanaAutoReformular) el.tgCampanaAutoReformular.checked = campana.auto_reformular == 1;
+      if (el.tgCampanaAutoPublicar) el.tgCampanaAutoPublicar.checked = campana.auto_publicar == 1;
+    } else {
+      if (el.modalCampanaTgTitle) el.modalCampanaTgTitle.textContent = 'Agregar Nueva Campaña';
+      if (el.tgCampanaId) el.tgCampanaId.value = '';
+      if (el.tgCampanaNombre) el.tgCampanaNombre.value = '';
+      if (el.tgCampanaFeed) el.tgCampanaFeed.value = '';
+      if (el.tgCampanaCategoria) el.tgCampanaCategoria.value = getDefaultEntretenimientoCatId();
+      if (el.tgCampanaLimite) el.tgCampanaLimite.value = 3;
+      if (el.tgCampanaFrecuencia) el.tgCampanaFrecuencia.value = '60';
+      if (el.tgCampanaEstado) el.tgCampanaEstado.value = 'activa';
+      if (el.tgCampanaAutoReformular) el.tgCampanaAutoReformular.checked = true;
+      if (el.tgCampanaAutoPublicar) el.tgCampanaAutoPublicar.checked = false;
+    }
+
+    abrirModal('modal-campana-tg');
+  }
+
+  async function guardarCampanaTg(e) {
+    e.preventDefault();
+
+    const id = el.tgCampanaId ? el.tgCampanaId.value : '';
+    const urlFeedNorm = normalizarFuenteTelegramModal(el.tgCampanaFeed ? el.tgCampanaFeed.value : '');
+    const payload = {
+      nombre: el.tgCampanaNombre ? el.tgCampanaNombre.value.trim() : '',
+      url_feed: urlFeedNorm,
+      categoria_id: el.tgCampanaCategoria ? parseInt(el.tgCampanaCategoria.value, 10) : parseInt(getDefaultEntretenimientoCatId() || '1', 10),
+      limite_por_ejecucion: el.tgCampanaLimite ? parseInt(el.tgCampanaLimite.value, 10) : 3,
+      frecuencia_minutos: el.tgCampanaFrecuencia ? parseInt(el.tgCampanaFrecuencia.value, 10) : 60,
+      estado: el.tgCampanaEstado ? el.tgCampanaEstado.value : 'activa',
+      auto_reformular: el.tgCampanaAutoReformular && el.tgCampanaAutoReformular.checked ? 1 : 0,
+      auto_publicar: el.tgCampanaAutoPublicar && el.tgCampanaAutoPublicar.checked ? 1 : 0
+    };
+
+    if (!payload.nombre || !payload.url_feed) {
+      alert('Por favor completa el nombre de la campaña y el canal o bot de Telegram.');
+      return;
+    }
+
+    if (!esFuenteTelegramAdmin(payload.url_feed)) {
+      alert('Ingresa un canal válido (@canal o https://t.me/s/...) o un Bot (bot:TOKEN).');
+      return;
+    }
+
+    const method = id ? 'PUT' : 'POST';
+    const endpoint = id ? `/api/admin/campanas/${id}` : '/api/admin/campanas';
+
+    try {
+      const res = await fetch(endpoint, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        cerrarModal('modal-campana-tg');
+        mostrarStatusTelegram(
+          'success',
+          id
+            ? `Campaña <strong>${escapeHtmlAdmin(payload.nombre)}</strong> modificada correctamente.`
+            : `Campaña <strong>${escapeHtmlAdmin(payload.nombre)}</strong> creada correctamente.`
+        );
+        fetchTelegramCampanas();
+      } else {
+        alert(data.error || 'Error al guardar la campaña.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error al conectar con el servidor.');
+    }
+  }
+
+  function enmascararFuenteTelegram(urlFeed) {
+    const str = String(urlFeed || '').trim();
+    if (/^(?:bot:\s*)?\d{5,15}:[A-Za-z0-9_-]{20,}$/i.test(str)) {
+      const clean = str.replace(/^bot:\s*/i, '');
+      const parts = clean.split(':');
+      return `Bot #${parts[0]} (${parts[1].slice(0, 4)}••••${parts[1].slice(-4)})`;
+    }
+    return str;
+  }
+
+  async function fetchTelegramCampanas() {
+    if (!el.tgCampanasTableBody) return;
+    try {
+      const res = await fetch('/api/admin/campanas?_t=' + Date.now());
+      const campanas = await res.json();
+      const tgCampanas = Array.isArray(campanas) ? campanas.filter((c) => esFuenteTelegramAdmin(c.url_feed)) : [];
+
+      if (tgCampanas.length === 0) {
+        el.tgCampanasTableBody.innerHTML =
+          '<tr><td colspan="9" style="text-align:center; color:var(--text-muted);">No hay campañas de Telegram configuradas. Hacé clic en "Agregar Nueva Campaña".</td></tr>';
+        return;
+      }
+
+      el.tgCampanasTableBody.innerHTML = '';
+      tgCampanas.forEach((c) => {
+        const tr = document.createElement('tr');
+        const isActiva = c.estado === 'activa';
+        const badgeState = isActiva ? 'badge-active' : 'badge-paused';
+        const labelState = isActiva ? 'Activa' : 'Pausada';
+
+        const pubMode = c.auto_publicar == 1 ? 'badge-published' : 'badge-draft';
+        const pubLabel = c.auto_publicar == 1 ? 'Publicado' : 'Borrador';
+
+        const reformularLabel =
+          c.auto_reformular == 1
+            ? '<span style="color:var(--color-success); font-weight:700"><i class="fa-solid fa-check"></i> Activo</span>'
+            : '<span style="color:var(--text-muted)">No</span>';
+
+        const freqMins = parseInt(c.frecuencia_minutos, 10) || 60;
+        const frecuenciaTexto =
+          freqMins >= 60 ? `Cada ${Math.floor(freqMins / 60)} hora(s)` : `Cada ${freqMins} minutos`;
+
+        const fecha = c.ultima_ejecucion
+          ? new Date(c.ultima_ejecucion).toLocaleDateString('es-AR', { hour: '2-digit', minute: '2-digit' })
+          : 'Nunca';
+
+        const fuenteDisplay = enmascararFuenteTelegram(c.url_feed);
+
+        tr.innerHTML = `
+          <td style="font-weight:600">${escapeHtmlAdmin(c.nombre)}</td>
+          <td style="font-size:0.75rem; color:var(--text-muted); max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap" title="${escapeHtmlAdmin(fuenteDisplay)}">
+            ${escapeHtmlAdmin(fuenteDisplay)}
+          </td>
+          <td>${escapeHtmlAdmin(c.categoria_nombre || 'Entretenimiento y Curiosidades')}</td>
+          <td><span class="badge ${pubMode}">${pubLabel}</span></td>
+          <td>${escapeHtmlAdmin(frecuenciaTexto)}</td>
+          <td style="text-align:center">${reformularLabel}</td>
+          <td>${escapeHtmlAdmin(fecha)}</td>
+          <td><span class="badge ${badgeState}">${labelState}</span></td>
+          <td>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn btn-success btn-ejecutar" title="Ejecutar Importación Ahora" style="padding:4px 8px; font-size:0.75rem;">
+                <i class="fa-solid fa-play"></i>
+              </button>
+              <button type="button" class="btn btn-outline btn-toggle-estado" title="${isActiva ? 'Pausar campaña' : 'Reactivar campaña'}" style="padding:4px 8px; font-size:0.75rem;">
+                <i class="fa-solid ${isActiva ? 'fa-pause' : 'fa-play-circle'}"></i>
+              </button>
+              <button type="button" class="btn btn-outline btn-editar" title="Editar Campaña" style="padding:4px 8px; font-size:0.75rem;">
+                <i class="fa-regular fa-pen-to-square"></i>
+              </button>
+              <button type="button" class="btn btn-danger btn-eliminar" title="Eliminar Campaña" style="padding:4px 8px; font-size:0.75rem;">
+                <i class="fa-regular fa-trash-can"></i>
+              </button>
+            </div>
+          </td>
+        `;
+
+        const btnEjecutar = tr.querySelector('.btn-ejecutar');
+        btnEjecutar.addEventListener('click', async () => {
+          const originalHtml = btnEjecutar.innerHTML;
+          btnEjecutar.disabled = true;
+          btnEjecutar.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+          mostrarStatusTelegram('info', `<i class="fa-solid fa-spinner fa-spin"></i> Ejecutando campaña "${escapeHtmlAdmin(c.nombre)}" (filtro Apto Todo Público, sin links, portada HD)...`);
+          try {
+            const r = await fetch(`/api/admin/campanas/${c.id}/ejecutar`, { method: 'POST' });
+            const rawText = (await r.text()).trim();
+            const parsed = JSON.parse(rawText);
+            if (!r.ok || parsed.error) {
+              throw new Error(parsed.error || 'No se pudo ejecutar la campaña.');
+            }
+            const resObj = parsed.resultado || {};
+            const importados = resObj.importados !== undefined ? resObj.importados : 0;
+            const omitidos = resObj.omitidos !== undefined ? resObj.omitidos : 0;
+            const rechazados = resObj.rechazados !== undefined ? resObj.rechazados : 0;
+            mostrarStatusTelegram(
+              'success',
+              `Campaña <strong>${escapeHtmlAdmin(c.nombre)}</strong> completada: <strong>${importados}</strong> videos importados, ${omitidos} ya existentes, ${rechazados} bloqueados por filtro de seguridad.`
+            );
+            fetchTelegramCampanas();
+          } catch (err) {
+            mostrarStatusTelegram('error', `Error al ejecutar campaña "${escapeHtmlAdmin(c.nombre)}": ${escapeHtmlAdmin(err.message)}`);
+          } finally {
+            btnEjecutar.disabled = false;
+            btnEjecutar.innerHTML = originalHtml;
+          }
+        });
+
+        tr.querySelector('.btn-toggle-estado').addEventListener('click', async () => {
+          const nuevoEstado = isActiva ? 'pausada' : 'activa';
+          try {
+            const r = await fetch(`/api/admin/campanas/${c.id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...c, estado: nuevoEstado })
+            });
+            if (r.ok) fetchTelegramCampanas();
+          } catch (e) {
+            console.error(e);
+          }
+        });
+
+        tr.querySelector('.btn-editar').addEventListener('click', () => abrirModalCampanaTg(c));
+
+        tr.querySelector('.btn-eliminar').addEventListener('click', async () => {
+          if (!confirm(`¿Seguro que deseas eliminar la campaña "${c.nombre}"?`)) return;
+          try {
+            const r = await fetch(`/api/admin/campanas/${c.id}`, { method: 'DELETE' });
+            if (r.ok) {
+              mostrarStatusTelegram('success', `Campaña <strong>${escapeHtmlAdmin(c.nombre)}</strong> eliminada correctamente.`);
+              fetchTelegramCampanas();
+            } else {
+              alert('Error al eliminar la campaña.');
+            }
+          } catch (e) {
+            console.error(e);
+          }
+        });
+
+        el.tgCampanasTableBody.appendChild(tr);
+      });
+    } catch (e) {
+      el.tgCampanasTableBody.innerHTML =
+        '<tr><td colspan="9" style="text-align:center; color:var(--color-danger);">Error al cargar campañas de Telegram.</td></tr>';
+    }
+  }
+
+  function setupTelegramEventListeners() {
+    if (el.btnNuevaCampanaTg) {
+      el.btnNuevaCampanaTg.addEventListener('click', () => abrirModalCampanaTg());
+    }
+    if (el.formCampanaTg) {
+      el.formCampanaTg.addEventListener('submit', guardarCampanaTg);
+    }
+    if (el.tgModalQuickChannels) {
+      el.tgModalQuickChannels.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tg-modal-quick-btn');
+        if (btn && el.tgCampanaFeed) {
+          el.tgCampanaFeed.value = btn.dataset.channel || '';
+          if (el.tgCampanaNombre && !el.tgCampanaNombre.value.trim()) {
+            el.tgCampanaNombre.value = btn.dataset.name || btn.dataset.channel || '';
+          }
+        }
+      });
+    }
+    if (el.tgQuickChannels) {
+      el.tgQuickChannels.addEventListener('click', (e) => {
+        const btn = e.target.closest('.tg-quick-btn');
+        if (btn && el.tgChannelInput) {
+          el.tgChannelInput.value = btn.dataset.channel || '';
+        }
+      });
+    }
+    if (el.btnTgToggleToken && el.tgBotToken) {
+      el.btnTgToggleToken.addEventListener('click', () => {
+        el.tgBotToken.type = el.tgBotToken.type === 'password' ? 'text' : 'password';
+      });
+    }
+    if (el.btnTgPreview) {
+      el.btnTgPreview.addEventListener('click', () => scrapearTelegramPreview());
+    }
+    if (el.tgVideoSelector) {
+      el.tgVideoSelector.addEventListener('change', (e) => {
+        const idx = parseInt(e.target.value, 10);
+        if (!isNaN(idx)) {
+          scrapearTelegramPreview(idx);
+        }
+      });
+    }
+    if (el.btnTgPublicar) {
+      el.btnTgPublicar.addEventListener('click', publicarNoticiaDesdeTelegram);
+    }
+    if (el.btnTgImportarLote) {
+      el.btnTgImportarLote.addEventListener('click', importarLoteDesdeTelegram);
+    }
+  }
+
+  setupTelegramEventListeners();
 
   // Ejecutar inicialización
   init();
