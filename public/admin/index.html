@@ -1,16 +1,18 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PEHUENIA ONLINE - Panel de Administración</title>
-  
+
   <!-- FontAwesome para iconos -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  
+
   <!-- Estilos CSS -->
   <link rel="stylesheet" href="admin.css">
 </head>
+
 <body>
 
   <!-- 1. Menú Lateral Izquierdo (Sidebar) -->
@@ -27,13 +29,15 @@
       <li id="menu-importer"><a href="importer.html"><i class="fa-solid fa-download"></i> Content Importer v3.3</a></li>
       <li id="menu-telegram"><a href="#"><i class="fa-brands fa-telegram"></i> Telegram Videos</a></li>
       <li id="menu-config"><a href="#"><i class="fa-solid fa-gears"></i> SEO Config / Gemini</a></li>
+      <li id="menu-password"><a href="#"><i class="fa-solid fa-key"></i> Cambiar Contraseña</a></li>
+      <li id="menu-logout"><a href="#"><i class="fa-solid fa-right-from-bracket"></i> Cerrar Sesión</a></li>
       <li><a href="/" target="_blank"><i class="fa-solid fa-globe"></i> Ver Web Pública</a></li>
     </ul>
   </aside>
 
   <!-- 2. Contenedor de Contenido Principal -->
   <div class="admin-container">
-    
+
     <!-- Header superior -->
     <header class="admin-header">
       <div class="admin-header-title" id="page-title">Panel de Control</div>
@@ -52,7 +56,7 @@
            SECCIÓN: INICIO (DASHBOARD)
            ========================================== -->
       <div id="section-inicio" class="admin-tabactive">
-        
+
         <!-- Tarjetas de Estadísticas superiores -->
         <div class="stats-grid">
           <div class="stat-card">
@@ -108,10 +112,10 @@
               <h3 style="color:var(--text-muted)">Admin Chat</h3>
               <p>Desactivado</p>
             </div>
-            <div class="action-card" onclick="alert('Administrador único de Pehuenia Online')">
+            <div class="action-card" id="btn-quick-password" style="cursor:pointer;">
               <i class="fa-solid fa-user-shield action-icon"></i>
-              <h3>Mi Cuenta</h3>
-              <p>Datos</p>
+              <h3>Mi Cuenta / Contraseña</h3>
+              <p>Cambiar Clave</p>
             </div>
             <div class="action-card" onclick="alert('Soporte Pehuenia Online: contacto@estudiosmax.com.ar')">
               <i class="fa-solid fa-headset action-icon"></i>
@@ -135,7 +139,8 @@
               <i class="fa-solid fa-plug"></i> Configurar Analytics
             </button>
           </div>
-          <p style="font-size:0.75rem; color:var(--text-muted); margin-top:10px;" id="analytics-id-display">Agrega tu ID de Analytics para ver estadísticas reales</p>
+          <p style="font-size:0.75rem; color:var(--text-muted); margin-top:10px;" id="analytics-id-display">Agrega tu ID
+            de Analytics para ver estadísticas reales</p>
         </div>
 
       </div>
@@ -153,17 +158,22 @@
           </div>
 
           <!-- Barra de Filtros -->
-          <div class="filters-bar" style="margin: 15px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; border-bottom: 1px solid var(--border-color); padding-bottom: 15px;">
+          <div class="filters-bar"
+            style="margin: 15px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; border-bottom: 1px solid var(--border-color); padding-bottom: 15px;">
             <div class="filter-group" style="display: flex; flex-direction: column; gap: 4px;">
-              <label for="filtro-noticia-categoria" style="font-size: 0.75rem; font-weight: 600; color: var(--text-primary);">Filtrar por Categoría</label>
-              <select id="filtro-noticia-categoria" class="form-control" style="padding: 6px 10px; font-size: 0.8rem; height: 36px;">
+              <label for="filtro-noticia-categoria"
+                style="font-size: 0.75rem; font-weight: 600; color: var(--text-primary);">Filtrar por Categoría</label>
+              <select id="filtro-noticia-categoria" class="form-control"
+                style="padding: 6px 10px; font-size: 0.8rem; height: 36px;">
                 <option value="">Todas las Categorías</option>
               </select>
             </div>
-            
+
             <div class="filter-group" style="display: flex; flex-direction: column; gap: 4px;">
-              <label for="filtro-noticia-estado" style="font-size: 0.75rem; font-weight: 600; color: var(--text-primary);">Filtrar por Estado</label>
-              <select id="filtro-noticia-estado" class="form-control" style="padding: 6px 10px; font-size: 0.8rem; height: 36px;">
+              <label for="filtro-noticia-estado"
+                style="font-size: 0.75rem; font-weight: 600; color: var(--text-primary);">Filtrar por Estado</label>
+              <select id="filtro-noticia-estado" class="form-control"
+                style="padding: 6px 10px; font-size: 0.8rem; height: 36px;">
                 <option value="">Todos los Estados</option>
                 <option value="publicado">Publicado</option>
                 <option value="borrador">Borrador</option>
@@ -171,12 +181,15 @@
             </div>
 
             <div class="filter-group" style="display: flex; flex-direction: column; gap: 4px;">
-              <label for="filtro-noticia-fecha" style="font-size: 0.75rem; font-weight: 600; color: var(--text-primary);">Filtrar por Fecha</label>
-              <input type="date" id="filtro-noticia-fecha" class="form-control" style="padding: 6px 10px; font-size: 0.8rem; height: 36px;">
+              <label for="filtro-noticia-fecha"
+                style="font-size: 0.75rem; font-weight: 600; color: var(--text-primary);">Filtrar por Fecha</label>
+              <input type="date" id="filtro-noticia-fecha" class="form-control"
+                style="padding: 6px 10px; font-size: 0.8rem; height: 36px;">
             </div>
 
             <div class="filter-group" style="display: flex; flex-direction: column; justify-content: flex-end;">
-              <button type="button" class="btn btn-secondary" id="btn-limpiar-filtros" style="padding: 6px 10px; font-size: 0.8rem; height: 36px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border-color);">
+              <button type="button" class="btn btn-secondary" id="btn-limpiar-filtros"
+                style="padding: 6px 10px; font-size: 0.8rem; height: 36px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border-color);">
                 <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar Filtros
               </button>
             </div>
@@ -187,8 +200,10 @@
               <thead>
                 <tr>
                   <th>Título</th>
-                  <th id="header-noticia-categoria" style="cursor:pointer; user-select:none; width: 180px;">Categoría <i class="fa-solid fa-sort"></i></th>
-                  <th id="header-noticia-fecha" style="cursor:pointer; user-select:none; width: 150px;">Fecha <i class="fa-solid fa-sort-down"></i></th>
+                  <th id="header-noticia-categoria" style="cursor:pointer; user-select:none; width: 180px;">Categoría <i
+                      class="fa-solid fa-sort"></i></th>
+                  <th id="header-noticia-fecha" style="cursor:pointer; user-select:none; width: 150px;">Fecha <i
+                      class="fa-solid fa-sort-down"></i></th>
                   <th style="width: 100px;">Visitas</th>
                   <th style="width: 120px;">Estado</th>
                   <th style="width: 120px; text-align: center;">Acciones</th>
@@ -238,20 +253,22 @@
           <div class="croquis-title-bar">
             <h3><i class="fa-solid fa-map"></i> Mapa de Ubicación de Banners de Publicidad</h3>
           </div>
-          <p class="croquis-desc">Los espacios publicitarios (P) están resaltados en amarillo brillante a continuación para mostrar de forma exacta dónde aparecerá cada banner en la grilla izquierda o barra lateral de la portada del diario.</p>
-          
+          <p class="croquis-desc">Los espacios publicitarios (P) están resaltados en amarillo brillante a continuación
+            para mostrar de forma exacta dónde aparecerá cada banner en la grilla izquierda o barra lateral de la
+            portada del diario.</p>
+
           <div class="croquis-grid">
             <!-- Header -->
             <div class="croquis-header-block croquis-span-4" style="margin-bottom: 8px;">
               Cabecera del Diario (Logotipo, Clima, Cotizaciones Rápidas y Ticker de Noticias)
             </div>
-            
+
             <!-- Banner Superior -->
             <div class="croquis-item croquis-ad-highlight croquis-span-4" style="min-height: 50px; margin-bottom: 8px;">
               <strong>Publicidad: Banner Superior (P-Superior)</strong>
               <span>Tamaño: 1200x200 o 1200x100 (Ocupa el ancho completo de la portada)</span>
             </div>
-            
+
             <!-- Fila 1: Hero Destacados + Radios / P3 -->
             <div class="croquis-span-3">
               <div class="croquis-cat-group">
@@ -285,7 +302,7 @@
                 </div>
               </div>
             </div>
-            
+
             <!-- Fila 2: Locales y Provinciales + Widget Policiales -->
             <div class="croquis-span-3">
               <div class="croquis-cat-group">
@@ -337,7 +354,8 @@
               </div>
             </div>
             <div class="croquis-span-1">
-              <div class="croquis-ad-highlight" style="height: 100%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 4px;">
+              <div class="croquis-ad-highlight"
+                style="height: 100%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 4px;">
                 <strong>Publicidad P1</strong>
                 <span>Auto-Relleno (300x300)</span>
                 <small>Completa las 3 columnas izquierdas</small>
@@ -374,7 +392,8 @@
               </div>
             </div>
             <div class="croquis-span-1">
-              <div class="croquis-ad-highlight" style="height: 100%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 4px;">
+              <div class="croquis-ad-highlight"
+                style="height: 100%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 4px;">
                 <strong>Publicidad P2</strong>
                 <span>Auto-Relleno (300x300)</span>
                 <small>Completa las 3 columnas izquierdas</small>
@@ -403,7 +422,8 @@
                     <strong>N14</strong>
                     <span>Artículo 2</span>
                   </div>
-                  <div class="croquis-item" style="background-color:#f1f5f9; border: 1px dashed #cbd5e1; color:#64748b; display:flex; justify-content:center; align-items:center; font-weight:600;">
+                  <div class="croquis-item"
+                    style="background-color:#f1f5f9; border: 1px dashed #cbd5e1; color:#64748b; display:flex; justify-content:center; align-items:center; font-weight:600;">
                     N15 a N18 (Slider...)
                   </div>
                 </div>
@@ -453,7 +473,8 @@
 
             <!-- Fila 7: Espacio libre de categorías + Widget Mascotas + Editorial -->
             <div class="croquis-span-3">
-              <div class="croquis-cat-group" style="border: 1px dashed #cbd5e1; background-color: transparent; justify-content: center; align-items: center; min-height: 150px; text-align: center; color: var(--text-muted);">
+              <div class="croquis-cat-group"
+                style="border: 1px dashed #cbd5e1; background-color: transparent; justify-content: center; align-items: center; min-height: 150px; text-align: center; color: var(--text-muted);">
                 <strong>Otras Categorías Activas...</strong>
                 <span>(Se apilarán aquí de forma inteligente si se activan en su configuración)</span>
               </div>
@@ -489,15 +510,19 @@
             <div class="panel-title">Gestión de Categorías y Diseño del Inicio</div>
           </div>
           <p style="font-size:0.8rem; color:var(--text-muted); margin: 0 20px 15px 20px;">
-            Configura la ubicación (izquierda o derecha), orden de aparición, formato de diseño y límite de artículos para cada categoría en la portada.
+            Configura la ubicación (izquierda o derecha), orden de aparición, formato de diseño y límite de artículos
+            para cada categoría en la portada.
           </p>
-          
+
           <div style="margin: 20px; display: grid; grid-template-columns: 1fr; gap: 20px;">
-            
+
             <!-- Columna Principal (Izquierda) -->
-            <div class="categoria-grupo-panel" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 15px; background: var(--bg-secondary);">
-              <h3 style="margin-top: 0; margin-bottom: 10px; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-                <i class="fa-solid fa-align-left" style="color: var(--color-primary);"></i> Columna Principal (Izquierda - Cuerpo del Diario)
+            <div class="categoria-grupo-panel"
+              style="border: 1px solid var(--border-color); border-radius: 6px; padding: 15px; background: var(--bg-secondary);">
+              <h3
+                style="margin-top: 0; margin-bottom: 10px; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
+                <i class="fa-solid fa-align-left" style="color: var(--color-primary);"></i> Columna Principal (Izquierda
+                - Cuerpo del Diario)
               </h3>
               <div class="table-wrapper">
                 <table class="admin-table">
@@ -519,9 +544,12 @@
             </div>
 
             <!-- Barra Lateral (Derecha) -->
-            <div class="categoria-grupo-panel" style="border: 1px solid var(--border-color); border-radius: 6px; padding: 15px; background: var(--bg-secondary);">
-              <h3 style="margin-top: 0; margin-bottom: 10px; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
-                <i class="fa-solid fa-align-right" style="color: var(--color-primary);"></i> Barra Lateral (Derecha - Compacta)
+            <div class="categoria-grupo-panel"
+              style="border: 1px solid var(--border-color); border-radius: 6px; padding: 15px; background: var(--bg-secondary);">
+              <h3
+                style="margin-top: 0; margin-bottom: 10px; color: var(--text-primary); display: flex; align-items: center; gap: 8px;">
+                <i class="fa-solid fa-align-right" style="color: var(--color-primary);"></i> Barra Lateral (Derecha -
+                Compacta)
               </h3>
               <div class="table-wrapper">
                 <table class="admin-table">
@@ -550,20 +578,22 @@
           <div class="croquis-title-bar">
             <h3><i class="fa-solid fa-map"></i> Mapa de Distribución en la Portada (Inicio)</h3>
           </div>
-          <p class="croquis-desc">Visualiza cómo se organizan las categorías (N) y espacios publicitarios (P) en las 4 columnas de la portada del diario (3 columnas a la izquierda para el cuerpo principal de noticias y 1 columna lateral derecha para widgets).</p>
-          
+          <p class="croquis-desc">Visualiza cómo se organizan las categorías (N) y espacios publicitarios (P) en las 4
+            columnas de la portada del diario (3 columnas a la izquierda para el cuerpo principal de noticias y 1
+            columna lateral derecha para widgets).</p>
+
           <div class="croquis-grid">
             <!-- Header -->
             <div class="croquis-header-block croquis-span-4" style="margin-bottom: 8px;">
               Cabecera del Diario (Logotipo, Clima, Cotizaciones Rápidas y Ticker de Noticias)
             </div>
-            
+
             <!-- Banner Superior -->
             <div class="croquis-item croquis-ad croquis-span-4" style="min-height: 50px; margin-bottom: 8px;">
               <strong>Publicidad: Banner Superior (P-Superior)</strong>
               <span>Tamaño: 1200x200 o 1200x100 (Ocupa el ancho completo)</span>
             </div>
-            
+
             <!-- Fila 1: Hero Destacados + Radios / P3 -->
             <div class="croquis-span-3">
               <div class="croquis-cat-group">
@@ -597,7 +627,7 @@
                 </div>
               </div>
             </div>
-            
+
             <!-- Fila 2: Locales y Provinciales + Widget Policiales -->
             <div class="croquis-span-3">
               <div class="croquis-cat-group">
@@ -649,7 +679,8 @@
               </div>
             </div>
             <div class="croquis-span-1">
-              <div class="croquis-ad" style="height: 100%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 4px;">
+              <div class="croquis-ad"
+                style="height: 100%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 4px;">
                 <strong>Publicidad P1</strong>
                 <span>Auto-Relleno (300x300)</span>
                 <small>Completa las 3 columnas izquierdas</small>
@@ -686,7 +717,8 @@
               </div>
             </div>
             <div class="croquis-span-1">
-              <div class="croquis-ad" style="height: 100%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 4px;">
+              <div class="croquis-ad"
+                style="height: 100%; min-height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border-radius: 4px;">
                 <strong>Publicidad P2</strong>
                 <span>Auto-Relleno (300x300)</span>
                 <small>Completa las 3 columnas izquierdas</small>
@@ -715,7 +747,8 @@
                     <strong>N14</strong>
                     <span>Artículo 2</span>
                   </div>
-                  <div class="croquis-item" style="background-color:#f1f5f9; border: 1px dashed #cbd5e1; color:#64748b; display:flex; justify-content:center; align-items:center; font-weight:600;">
+                  <div class="croquis-item"
+                    style="background-color:#f1f5f9; border: 1px dashed #cbd5e1; color:#64748b; display:flex; justify-content:center; align-items:center; font-weight:600;">
                     N15 a N18 (Slider...)
                   </div>
                 </div>
@@ -765,7 +798,8 @@
 
             <!-- Fila 7: Espacio libre de categorías + Widget Mascotas + Editorial -->
             <div class="croquis-span-3">
-              <div class="croquis-cat-group" style="border: 1px dashed #cbd5e1; background-color: transparent; justify-content: center; align-items: center; min-height: 150px; text-align: center; color: var(--text-muted);">
+              <div class="croquis-cat-group"
+                style="border: 1px dashed #cbd5e1; background-color: transparent; justify-content: center; align-items: center; min-height: 150px; text-align: center; color: var(--text-muted);">
                 <strong>Otras Categorías Activas...</strong>
                 <span>(Se apilarán aquí de forma inteligente si se activan en su configuración)</span>
               </div>
@@ -795,14 +829,16 @@
       <!-- 2D. SECCIÓN TELEGRAM VIDEO NEWS (ESTILO CONTENT IMPORTER) -->
       <div id="section-telegram" style="display: none;">
         <!-- Banner de Reglas Editoriales -->
-        <div class="panel-card" style="margin-bottom: 18px; border-left: 4px solid #16a34a; background: #f0fdf4; padding: 14px 18px;">
+        <div class="panel-card"
+          style="margin-bottom: 18px; border-left: 4px solid #16a34a; background: #f0fdf4; padding: 14px 18px;">
           <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
             <div>
               <strong style="color:#166534; font-size:0.9rem;">
                 <i class="fa-solid fa-shield-halved"></i> Filtro Activo:
               </strong>
               <span style="font-size:0.84rem; color:#14532d; font-weight:600;">
-                Solo videos aptos todo público • Sin links • Bloqueo de juego/apuestas, pagos y plataformas prohibidas • Portada HD 1280×720 y título con gancho
+                Solo videos aptos todo público • Sin links • Bloqueo de juego/apuestas, pagos y plataformas prohibidas •
+                Portada HD 1280×720 y título con gancho
               </span>
             </div>
             <span class="badge badge-published" style="font-size:0.74rem;">
@@ -815,14 +851,16 @@
         <div class="panel-card" style="margin-bottom: 20px;">
           <div class="panel-header">
             <div class="panel-title">
-              <i class="fa-brands fa-telegram" style="color:#0088cc;"></i> Campañas de Auto-Importación Telegram (Canales y Bots)
+              <i class="fa-brands fa-telegram" style="color:#0088cc;"></i> Campañas de Auto-Importación Telegram
+              (Canales y Bots)
             </div>
             <button type="button" class="btn btn-primary" id="btn-nueva-campana-tg">
               <i class="fa-solid fa-plus"></i> Agregar Nueva Campaña
             </button>
           </div>
 
-          <div id="tg-status-banner" style="display:none; margin-bottom:14px; padding:12px 16px; border-radius:6px; font-size:0.88rem;"></div>
+          <div id="tg-status-banner"
+            style="display:none; margin-bottom:14px; padding:12px 16px; border-radius:6px; font-size:0.88rem;"></div>
 
           <div class="table-wrapper">
             <table class="admin-table">
@@ -840,7 +878,10 @@
                 </tr>
               </thead>
               <tbody id="tg-campanas-table-body">
-                <tr><td colspan="9" style="text-align:center; color:var(--text-muted);">Cargando campañas de Telegram...</td></tr>
+                <tr>
+                  <td colspan="9" style="text-align:center; color:var(--text-muted);">Cargando campañas de Telegram...
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -848,35 +889,46 @@
 
         <!-- Probador Manual / Vista Previa Individual Opcional -->
         <details class="panel-card" style="margin-bottom: 24px;">
-          <summary style="cursor:pointer; font-weight:700; display:flex; align-items:center; justify-content:space-between; list-style:none;">
-            <span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--color-primary);"></i> Probador Manual de Video, Portada HD 1280×720 y Vista Previa</span>
-            <span style="font-size:0.78rem; color:var(--text-muted); font-weight:500;">Desplegar para probar un canal o publicar manualmente</span>
+          <summary
+            style="cursor:pointer; font-weight:700; display:flex; align-items:center; justify-content:space-between; list-style:none;">
+            <span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--color-primary);"></i> Probador Manual de
+              Video, Portada HD 1280×720 y Vista Previa</span>
+            <span style="font-size:0.78rem; color:var(--text-muted); font-weight:500;">Desplegar para probar un canal o
+              publicar manualmente</span>
           </summary>
 
           <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-color);">
             <div style="margin-bottom: 14px;">
-              <span style="display:block; font-size:0.8rem; font-weight:600; color:var(--text-muted); margin-bottom:8px;">
+              <span
+                style="display:block; font-size:0.8rem; font-weight:600; color:var(--text-muted); margin-bottom:8px;">
                 Canales públicos de curiosidades recomendados (clic para probar):
               </span>
               <div id="tg-quick-channels" style="display:flex; flex-wrap:wrap; gap:8px;">
-                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@UnDatoCurioso">@UnDatoCurioso</button>
-                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@SabiasQue">@SabiasQue</button>
-                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@SabiasQueOficial">@SabiasQueOficial</button>
-                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn" data-channel="@Curiosidades">@Curiosidades</button>
+                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn"
+                  data-channel="@UnDatoCurioso">@UnDatoCurioso</button>
+                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn"
+                  data-channel="@SabiasQue">@SabiasQue</button>
+                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn"
+                  data-channel="@SabiasQueOficial">@SabiasQueOficial</button>
+                <button type="button" class="btn btn-secondary btn-sm tg-quick-btn"
+                  data-channel="@Curiosidades">@Curiosidades</button>
               </div>
             </div>
 
             <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:14px;">
               <div class="form-group">
                 <label for="tg-channel-input">Canal de Telegram o URL</label>
-                <input type="text" id="tg-channel-input" class="form-control" placeholder="@UnDatoCurioso, t.me/s/canal o bot:TOKEN" value="@UnDatoCurioso">
+                <input type="text" id="tg-channel-input" class="form-control"
+                  placeholder="@UnDatoCurioso, t.me/s/canal o bot:TOKEN" value="@UnDatoCurioso">
               </div>
 
               <div class="form-group">
                 <label for="tg-bot-token">Token de Bot (Opcional)</label>
                 <div style="display:flex; gap:6px;">
-                  <input type="password" id="tg-bot-token" class="form-control" placeholder="123456:ABC-DEF..." autocomplete="off">
-                  <button type="button" id="btn-tg-toggle-token" class="btn btn-secondary" title="Mostrar u ocultar token" style="padding:0 12px;">
+                  <input type="password" id="tg-bot-token" class="form-control" placeholder="123456:ABC-DEF..."
+                    autocomplete="off">
+                  <button type="button" id="btn-tg-toggle-token" class="btn btn-secondary"
+                    title="Mostrar u ocultar token" style="padding:0 12px;">
                     <i class="fa-regular fa-eye"></i>
                   </button>
                 </div>
@@ -919,7 +971,8 @@
                 <input type="number" id="tg-limit" class="form-control" min="1" max="10" value="3">
               </div>
 
-              <div class="form-group" style="display:flex; flex-direction:column; justify-content:center; gap:8px; padding-top:16px;">
+              <div class="form-group"
+                style="display:flex; flex-direction:column; justify-content:center; gap:8px; padding-top:16px;">
                 <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:500;">
                   <input type="checkbox" id="tg-cover-play" checked>
                   Ícono Play en portada
@@ -941,32 +994,41 @@
             </div>
 
             <!-- Vista Previa y Edición antes de Publicar -->
-            <div id="tg-preview-stage" style="display: none; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border-color);">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+            <div id="tg-preview-stage"
+              style="display: none; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border-color);">
+              <div
+                style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
                 <div>
-                  <h3 style="margin:0; font-size:1.05rem;"><i class="fa-solid fa-film"></i> Vista Previa y Edición de Noticia</h3>
+                  <h3 style="margin:0; font-size:1.05rem;"><i class="fa-solid fa-film"></i> Vista Previa y Edición de
+                    Noticia</h3>
                   <p id="tg-channel-summary" style="margin:4px 0 0 0; font-size:0.85rem; color:var(--text-muted);"></p>
-                  <p id="tg-rejected-summary" style="margin:4px 0 0 0; font-size:0.8rem; color:#b45309; display:none;"></p>
+                  <p id="tg-rejected-summary" style="margin:4px 0 0 0; font-size:0.8rem; color:#b45309; display:none;">
+                  </p>
                 </div>
                 <div style="min-width:260px;">
-                  <label for="tg-video-selector" style="display:block; font-size:0.75rem; font-weight:700; margin-bottom:4px;">Video scrapeado seleccionado:</label>
+                  <label for="tg-video-selector"
+                    style="display:block; font-size:0.75rem; font-weight:700; margin-bottom:4px;">Video scrapeado
+                    seleccionado:</label>
                   <select id="tg-video-selector" class="form-control"></select>
                 </div>
               </div>
 
-              <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:20px; align-items:start;">
+              <div
+                style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:20px; align-items:start;">
                 <div style="display:flex; flex-direction:column; gap:14px;">
                   <div>
                     <span style="display:block; font-size:0.8rem; font-weight:700; margin-bottom:6px;">
                       <i class="fa-regular fa-image"></i> Portada Generada (1280×720)
                     </span>
-                    <img id="tg-preview-cover" src="" alt="Portada generada" style="width:100%; border-radius:8px; border:1px solid var(--border-color); display:block; background:#111;">
+                    <img id="tg-preview-cover" src="" alt="Portada generada"
+                      style="width:100%; border-radius:8px; border:1px solid var(--border-color); display:block; background:#111;">
                   </div>
                   <div>
                     <span style="display:block; font-size:0.8rem; font-weight:700; margin-bottom:6px;">
                       <i class="fa-solid fa-play"></i> Video Scrapeado (Sin links externos)
                     </span>
-                    <video id="tg-preview-video" controls playsinline preload="metadata" style="width:100%; max-height:320px; border-radius:8px; background:#000; display:block;"></video>
+                    <video id="tg-preview-video" controls playsinline preload="metadata"
+                      style="width:100%; max-height:320px; border-radius:8px; background:#000; display:block;"></video>
                   </div>
                 </div>
 
@@ -981,10 +1043,13 @@
                   </div>
                   <div class="form-group" style="margin:0;">
                     <label for="tg-edit-body">Cuerpo de la Noticia (HTML limpio, sin links)</label>
-                    <textarea id="tg-edit-body" class="form-control" rows="7" style="font-family:monospace; font-size:0.82rem;"></textarea>
+                    <textarea id="tg-edit-body" class="form-control" rows="7"
+                      style="font-family:monospace; font-size:0.82rem;"></textarea>
                   </div>
                   <div>
-                    <span style="display:block; font-size:0.8rem; font-weight:600; color:var(--text-muted); margin-bottom:6px;">Etiquetas sugeridas:</span>
+                    <span
+                      style="display:block; font-size:0.8rem; font-weight:600; color:var(--text-muted); margin-bottom:6px;">Etiquetas
+                      sugeridas:</span>
                     <div id="tg-preview-hashtags" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
                   </div>
                   <div style="display:flex; justify-content:flex-end;">
@@ -1009,7 +1074,8 @@
     <div class="modal-content">
       <div class="modal-header">
         <h3 id="modal-noticia-title">Redactar Noticia</h3>
-        <button class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-noticia')"><i class="fa-solid fa-xmark"></i></button>
+        <button class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-noticia')"><i
+            class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
         <form id="form-noticia">
@@ -1030,13 +1096,19 @@
           </div>
           <div class="form-group">
             <label for="noticia-imagen">URL de la Imagen Destacada / Portada</label>
-            <input type="url" id="noticia-imagen" class="form-control" placeholder="Se completará automáticamente al subir una imagen o puedes poner un enlace">
+            <input type="url" id="noticia-imagen" class="form-control"
+              placeholder="Se completará automáticamente al subir una imagen o puedes poner un enlace">
           </div>
-          <div class="form-group" style="background-color:var(--admin-bg-main); padding:16px; border-radius:var(--border-radius); border:1px solid var(--border-color);">
-            <label for="noticia-archivos" style="display:flex; align-items:center; gap:8px;"><i class="fa-solid fa-cloud-arrow-up" style="color:var(--color-primary);"></i> Subir Imágenes locales</label>
-            <input type="file" id="noticia-archivos" class="form-control" accept="image/*" multiple style="margin-top:8px;">
+          <div class="form-group"
+            style="background-color:var(--admin-bg-main); padding:16px; border-radius:var(--border-radius); border:1px solid var(--border-color);">
+            <label for="noticia-archivos" style="display:flex; align-items:center; gap:8px;"><i
+                class="fa-solid fa-cloud-arrow-up" style="color:var(--color-primary);"></i> Subir Imágenes
+              locales</label>
+            <input type="file" id="noticia-archivos" class="form-control" accept="image/*" multiple
+              style="margin-top:8px;">
             <p style="font-size:0.7rem; color:var(--text-muted); margin-top:6px;">
-              Optimiza y convierte tus fotos a WebP automáticamente. Si subes 2 o más, la <strong>primera</strong> se usará como portada y las demás se añadirán al final del contenido.
+              Optimiza y convierte tus fotos a WebP automáticamente. Si subes 2 o más, la <strong>primera</strong> se
+              usará como portada y las demás se añadirán al final del contenido.
             </p>
             <div id="previsualizacion-imagenes" style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap;"></div>
           </div>
@@ -1059,7 +1131,8 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" type="button" onclick="cerrarModal('modal-noticia')">Cancelar</button>
-        <button class="btn btn-success" type="submit" id="btn-guardar-noticia" form="form-noticia">Guardar Noticia</button>
+        <button class="btn btn-success" type="submit" id="btn-guardar-noticia" form="form-noticia">Guardar
+          Noticia</button>
       </div>
     </div>
   </div>
@@ -1071,14 +1144,17 @@
     <div class="modal-content">
       <div class="modal-header">
         <h3>Configuración General y API</h3>
-        <button class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-configuraciones')"><i class="fa-solid fa-xmark"></i></button>
+        <button class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-configuraciones')"><i
+            class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
         <form id="form-configuraciones">
           <div class="form-group">
             <label for="config-gemini-key">Clave de API de Google Gemini</label>
-            <input type="password" id="config-gemini-key" class="form-control" placeholder="Clave para reformular noticias automáticamente">
-            <p style="font-size:0.7rem; color:var(--text-muted)">Se utiliza en el módulo de auto-importación para reescribir noticias y evitar alucinaciones.</p>
+            <input type="password" id="config-gemini-key" class="form-control"
+              placeholder="Clave para reformular noticias automáticamente">
+            <p style="font-size:0.7rem; color:var(--text-muted)">Se utiliza en el módulo de auto-importación para
+              reescribir noticias y evitar alucinaciones.</p>
           </div>
           <div class="form-group">
             <label for="config-analytics-id">ID de Medición de Google Analytics (G-XXXXXXX)</label>
@@ -1092,21 +1168,26 @@
             <label for="config-clima-ciudad">Ciudad del Clima</label>
             <input type="text" id="config-clima-ciudad" class="form-control">
           </div>
-          <div class="form-group" style="margin-top: 15px; padding-top: 15px; border-top: 1px dashed var(--border-color)">
-            <h4 style="margin-bottom: 10px; color: var(--color-primary)"><i class="fa-solid fa-cloud-arrow-up"></i> Cloudinary (Subidas Directas)</h4>
+          <div class="form-group"
+            style="margin-top: 15px; padding-top: 15px; border-top: 1px dashed var(--border-color)">
+            <h4 style="margin-bottom: 10px; color: var(--color-primary)"><i class="fa-solid fa-cloud-arrow-up"></i>
+              Cloudinary (Subidas Directas)</h4>
             <label for="config-cloudinary-cloud-name">Cloud Name</label>
             <input type="text" id="config-cloudinary-cloud-name" class="form-control" placeholder="Ej: dzk892jfe">
           </div>
           <div class="form-group">
             <label for="config-cloudinary-upload-preset">Upload Preset (Unsigned)</label>
-            <input type="text" id="config-cloudinary-upload-preset" class="form-control" placeholder="Ej: diarioph_preset">
-            <p style="font-size:0.7rem; color:var(--text-muted)">Si configuras Cloudinary, las publicidades y las subidas manuales se guardarán en tu cuenta en lugar de Catbox.</p>
+            <input type="text" id="config-cloudinary-upload-preset" class="form-control"
+              placeholder="Ej: diarioph_preset">
+            <p style="font-size:0.7rem; color:var(--text-muted)">Si configuras Cloudinary, las publicidades y las
+              subidas manuales se guardarán en tu cuenta en lugar de Catbox.</p>
           </div>
         </form>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" type="button" onclick="cerrarModal('modal-configuraciones')">Cancelar</button>
-        <button class="btn btn-primary" type="submit" id="btn-guardar-configuraciones" form="form-configuraciones">Guardar Configuración</button>
+        <button class="btn btn-primary" type="submit" id="btn-guardar-configuraciones"
+          form="form-configuraciones">Guardar Configuración</button>
       </div>
     </div>
   </div>
@@ -1118,12 +1199,13 @@
     <div class="modal-content" style="max-width: 550px;">
       <div class="modal-header">
         <h3 id="modal-publicidad-title">Crear Publicidad</h3>
-        <button class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-publicidad')"><i class="fa-solid fa-xmark"></i></button>
+        <button class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-publicidad')"><i
+            class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
         <form id="form-publicidad">
           <input type="hidden" id="pub-id">
-          
+
           <div class="form-group">
             <label for="pub-nombre">Nombre de la Campaña Publicitaria</label>
             <input type="text" id="pub-nombre" class="form-control" placeholder="Ej: Banner Hotel Pehuenia" required>
@@ -1154,7 +1236,8 @@
                   <option value="banner_cat_policiales">Debajo de: Policiales (Grilla)</option>
                   <option value="banner_cat_economia">Debajo de: Economía</option>
                   <option value="banner_cat_politica">Debajo de: Política</option>
-                  <option value="banner_cat_entretenimiento-y-curiosidades">Debajo de: Entretenimiento y Curiosidades (Grilla)</option>
+                  <option value="banner_cat_entretenimiento-y-curiosidades">Debajo de: Entretenimiento y Curiosidades
+                    (Grilla)</option>
                   <option value="banner_cat_tecnologia">Debajo de: Tecnología</option>
                   <option value="banner_cat_mascotas">Debajo de: Mascotas (Grilla)</option>
                   <option value="banner_cat_guias-de-servicios-y-reservas">Debajo de: Servicios y Reservas</option>
@@ -1171,7 +1254,7 @@
                 </optgroup>
               </select>
             </div>
-            
+
             <div class="form-group">
               <label for="pub-formato">Formato Multimedia</label>
               <select id="pub-formato" class="form-control" required>
@@ -1182,36 +1265,45 @@
             </div>
           </div>
 
-          <div class="form-group" style="background-color:var(--admin-bg-main); padding:16px; border-radius:var(--border-radius); border:1px solid var(--border-color);">
-            <label for="pub-archivo-input" style="display:flex; align-items:center; gap:8px;"><i class="fa-solid fa-cloud-arrow-up" style="color:var(--color-primary);"></i> Cargar Archivo(s) Anuncio</label>
+          <div class="form-group"
+            style="background-color:var(--admin-bg-main); padding:16px; border-radius:var(--border-radius); border:1px solid var(--border-color);">
+            <label for="pub-archivo-input" style="display:flex; align-items:center; gap:8px;"><i
+                class="fa-solid fa-cloud-arrow-up" style="color:var(--color-primary);"></i> Cargar Archivo(s)
+              Anuncio</label>
             <input type="file" id="pub-archivo-input" class="form-control" style="margin-top:8px;" multiple>
             <p style="font-size:0.7rem; color:var(--text-muted); margin-top:6px;">
-              Puedes seleccionar <strong>uno o varios archivos (GIF, JPG, PNG, WebP o Video)</strong>. Si subes más de uno, rotarán automáticamente en la misma ubicación.
+              Puedes seleccionar <strong>uno o varios archivos (GIF, JPG, PNG, WebP o Video)</strong>. Si subes más de
+              uno, rotarán automáticamente en la misma ubicación.
             </p>
             <div id="previsualizacion-pub" style="margin-top:10px; text-align:center;"></div>
           </div>
 
           <div class="form-group">
             <label for="pub-url-archivo">URL(s) o Rutas de los Archivos</label>
-            <textarea id="pub-url-archivo" class="form-control" rows="2" placeholder="Se completará automáticamente al subir archivos o puedes pegar enlaces"></textarea>
+            <textarea id="pub-url-archivo" class="form-control" rows="2"
+              placeholder="Se completará automáticamente al subir archivos o puedes pegar enlaces"></textarea>
           </div>
 
           <div class="form-group">
             <label for="pub-url-destino">Enlace de Destino (Web / WhatsApp)</label>
-            <input type="url" id="pub-url-destino" class="form-control" placeholder="https://wa.me/5492942000000 o https://sitio.com" required>
-            <p style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">Se abrirá automáticamente en una nueva pestaña (target="_blank") para no sacar al lector del diario.</p>
+            <input type="url" id="pub-url-destino" class="form-control"
+              placeholder="https://wa.me/5492942000000 o https://sitio.com" required>
+            <p style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">Se abrirá automáticamente en una nueva
+              pestaña (target="_blank") para no sacar al lector del diario.</p>
           </div>
 
           <div class="form-group" style="display:flex; align-items:center; gap:10px; margin-top:10px;">
             <input type="checkbox" id="pub-activo" style="width:18px; height:18px; cursor:pointer;" checked>
-            <label for="pub-activo" style="font-size:0.85rem; font-weight:600; cursor:pointer;">Anuncio Activo y Visible</label>
+            <label for="pub-activo" style="font-size:0.85rem; font-weight:600; cursor:pointer;">Anuncio Activo y
+              Visible</label>
           </div>
 
         </form>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" type="button" onclick="cerrarModal('modal-publicidad')">Cancelar</button>
-        <button class="btn btn-success" type="submit" id="btn-guardar-publicidad" form="form-publicidad">Guardar Anuncio</button>
+        <button class="btn btn-success" type="submit" id="btn-guardar-publicidad" form="form-publicidad">Guardar
+          Anuncio</button>
       </div>
     </div>
   </div>
@@ -1223,12 +1315,13 @@
     <div class="modal-content" style="max-width: 450px;">
       <div class="modal-header">
         <h3>Configurar Categoría en Inicio</h3>
-        <button class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-categoria-config')"><i class="fa-solid fa-xmark"></i></button>
+        <button class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-categoria-config')"><i
+            class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
         <form id="form-categoria-config">
           <input type="hidden" id="cat-config-id">
-          
+
           <div class="form-group">
             <label>Nombre de la Categoría</label>
             <input type="text" id="cat-config-nombre" class="form-control" disabled>
@@ -1252,7 +1345,8 @@
           <div class="form-group">
             <label for="cat-config-limite">Cantidad de Noticias a Mostrar</label>
             <input type="number" id="cat-config-limite" class="form-control" min="1" max="15" value="3" required>
-            <p style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">Define el número máximo de artículos de esta categoría en la portada.</p>
+            <p style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">Define el número máximo de artículos
+              de esta categoría en la portada.</p>
           </div>
 
           <div class="form-group">
@@ -1261,20 +1355,24 @@
               <option value="izquierda">Columna Principal (Izquierda - 3 Columnas)</option>
               <option value="derecha">Barra Lateral (Derecha - Compacta)</option>
             </select>
-            <p style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">Elige si la categoría se muestra en el cuerpo izquierdo principal o en el lateral derecho.</p>
+            <p style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">Elige si la categoría se muestra en el
+              cuerpo izquierdo principal o en el lateral derecho.</p>
           </div>
 
           <div class="form-group">
             <label for="cat-config-orden">Orden de Aparición</label>
             <input type="number" id="cat-config-orden" class="form-control" min="0" value="0" required>
-            <p style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">Número para ordenar. Se recomienda reordenar directamente con las flechas en la tabla principal.</p>
+            <p style="font-size:0.7rem; color:var(--text-muted); margin-top:4px;">Número para ordenar. Se recomienda
+              reordenar directamente con las flechas en la tabla principal.</p>
           </div>
 
         </form>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" type="button" onclick="cerrarModal('modal-categoria-config')">Cancelar</button>
-        <button class="btn btn-success" type="submit" id="btn-guardar-categoria-config" form="form-categoria-config">Guardar Cambios</button>
+        <button class="btn btn-secondary" type="button"
+          onclick="cerrarModal('modal-categoria-config')">Cancelar</button>
+        <button class="btn btn-success" type="submit" id="btn-guardar-categoria-config"
+          form="form-categoria-config">Guardar Cambios</button>
       </div>
     </div>
   </div>
@@ -1286,7 +1384,8 @@
     <div class="modal-content" style="max-width: 600px;">
       <div class="modal-header">
         <h3 id="modal-campana-tg-title">Agregar Nueva Campaña</h3>
-        <button type="button" class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-campana-tg')"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="btn btn-outline" style="border:none" onclick="cerrarModal('modal-campana-tg')"><i
+            class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="modal-body">
         <form id="form-campana-tg">
@@ -1294,17 +1393,24 @@
 
           <div class="form-group">
             <label for="tg-campana-nombre">Nombre de la Campaña</label>
-            <input type="text" id="tg-campana-nombre" class="form-control" placeholder="Ej: Curiosidades Telegram" required>
+            <input type="text" id="tg-campana-nombre" class="form-control" placeholder="Ej: Curiosidades Telegram"
+              required>
           </div>
 
           <div class="form-group">
             <label for="tg-campana-feed">Nombre del Canal o Bot</label>
-            <input type="text" id="tg-campana-feed" class="form-control" placeholder="Ej: @UnDatoCurioso, https://t.me/s/SabiasQue o bot:123456:ABC..." required>
+            <input type="text" id="tg-campana-feed" class="form-control"
+              placeholder="Ej: @UnDatoCurioso, https://t.me/s/SabiasQue o bot:123456:ABC..." required>
             <div id="tg-modal-quick-channels" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
-              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@UnDatoCurioso" data-name="Dato Curioso (@UnDatoCurioso)" style="padding:3px 8px; font-size:0.72rem;">@UnDatoCurioso</button>
-              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@SabiasQue" data-name="¿Sabías que? (@SabiasQue)" style="padding:3px 8px; font-size:0.72rem;">@SabiasQue</button>
-              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@SabiasQueOficial" data-name="Sabías Que Oficial" style="padding:3px 8px; font-size:0.72rem;">@SabiasQueOficial</button>
-              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@Curiosidades" data-name="Curiosidades Telegram" style="padding:3px 8px; font-size:0.72rem;">@Curiosidades</button>
+              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@UnDatoCurioso"
+                data-name="Dato Curioso (@UnDatoCurioso)"
+                style="padding:3px 8px; font-size:0.72rem;">@UnDatoCurioso</button>
+              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@SabiasQue"
+                data-name="¿Sabías que? (@SabiasQue)" style="padding:3px 8px; font-size:0.72rem;">@SabiasQue</button>
+              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@SabiasQueOficial"
+                data-name="Sabías Que Oficial" style="padding:3px 8px; font-size:0.72rem;">@SabiasQueOficial</button>
+              <button type="button" class="btn btn-outline tg-modal-quick-btn" data-channel="@Curiosidades"
+                data-name="Curiosidades Telegram" style="padding:3px 8px; font-size:0.72rem;">@Curiosidades</button>
             </div>
           </div>
 
@@ -1347,17 +1453,21 @@
           <hr style="border: none; border-top: 1px solid var(--border-color); margin: 16px 0;">
 
           <!-- Comportamiento e Inteligencia Artificial -->
-          <div style="display: flex; flex-direction: column; gap: 12px; background-color: var(--admin-bg-main); padding: 16px; border-radius: var(--border-radius)">
-            <h4 style="font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">Comportamiento e Inteligencia Artificial</h4>
+          <div
+            style="display: flex; flex-direction: column; gap: 12px; background-color: var(--admin-bg-main); padding: 16px; border-radius: var(--border-radius)">
+            <h4 style="font-size: 0.8rem; font-weight: 700; margin-bottom: 4px;">Comportamiento e Inteligencia
+              Artificial</h4>
 
             <div style="display: flex; align-items: center; gap: 10px;">
-              <input type="checkbox" id="tg-campana-auto-reformular" style="width: 16px; height: 16px; cursor: pointer;" checked>
+              <input type="checkbox" id="tg-campana-auto-reformular" style="width: 16px; height: 16px; cursor: pointer;"
+                checked>
               <label for="tg-campana-auto-reformular" style="font-size: 0.8rem; font-weight: 600; cursor: pointer;">
                 Reformular Noticias con IA (Google Gemini)
               </label>
             </div>
             <p style="font-size: 0.7rem; color: var(--text-muted); padding-left: 26px; margin-top: -6px;">
-              Crea título con gancho, cuerpo periodístico sin links y portada HD 1280×720, aplicando filtro estricto Apto Todo Público (bloquea juego, pagos y plataformas prohibidas).
+              Crea título con gancho, cuerpo periodístico sin links y portada HD 1280×720, aplicando filtro estricto
+              Apto Todo Público (bloquea juego, pagos y plataformas prohibidas).
             </p>
 
             <div style="display: flex; align-items: center; gap: 10px; margin-top: 6px;">
@@ -1367,19 +1477,103 @@
               </label>
             </div>
             <p style="font-size: 0.7rem; color: var(--text-muted); padding-left: 26px; margin-top: -6px;">
-              Si se desmarca, se guardará en <strong>Borrador</strong> para poder revisarla, corregirla y publicarla manualmente. (Recomendado para pruebas).
+              Si se desmarca, se guardará en <strong>Borrador</strong> para poder revisarla, corregirla y publicarla
+              manualmente. (Recomendado para pruebas).
             </p>
           </div>
         </form>
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" type="button" onclick="cerrarModal('modal-campana-tg')">Cancelar</button>
-        <button class="btn btn-success" type="submit" id="btn-guardar-campana-tg" form="form-campana-tg">Guardar Campaña</button>
+        <button class="btn btn-success" type="submit" id="btn-guardar-campana-tg" form="form-campana-tg">Guardar
+          Campaña</button>
       </div>
     </div>
   </div>
 
+  <!-- ==========================================
+       MODAL: CAMBIAR CONTRASEÑA ADMIN
+       ========================================== -->
+  <div class="modal" id="modal-cambiar-password">
+    <div class="modal-content" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-key"></i> Cambiar Contraseña de Acceso</h3>
+        <button type="button" class="btn btn-outline" style="border:none"
+          onclick="cerrarModal('modal-cambiar-password')"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="modal-body">
+        <form id="form-cambiar-password">
+          <div class="form-group">
+            <label for="pass-actual">Contraseña Actual</label>
+            <input type="password" id="pass-actual" class="form-control" required autocomplete="current-password">
+          </div>
+          <div class="form-group">
+            <label for="pass-nueva">Nueva Contraseña (mín. 6 caracteres)</label>
+            <input type="password" id="pass-nueva" class="form-control" minlength="6" required
+              autocomplete="new-password">
+          </div>
+          <div class="form-group">
+            <label for="pass-confirmar">Confirmar Nueva Contraseña</label>
+            <input type="password" id="pass-confirmar" class="form-control" minlength="6" required
+              autocomplete="new-password">
+          </div>
+          <div id="pass-change-msg"
+            style="display:none; padding:10px 12px; border-radius:6px; font-size:0.82rem; margin-top:8px;"></div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" type="button"
+          onclick="cerrarModal('modal-cambiar-password')">Cancelar</button>
+        <button class="btn btn-success" type="submit" id="btn-guardar-password" form="form-cambiar-password">Actualizar
+          Contraseña</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       PANTALLA DE BLOQUEO / LOGIN ADMIN
+       ========================================== -->
+  <div id="admin-login-overlay"
+    style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(15,23,42,0.92); backdrop-filter:blur(8px); align-items:center; justify-content:center; padding:20px;">
+    <div
+      style="background:#ffffff; width:100%; max-width:400px; border-radius:12px; padding:28px; box-shadow:0 25px 50px -12px rgba(0,0,0,0.45); border-top:4px solid var(--color-primary);">
+      <div style="text-align:center; margin-bottom:20px;">
+        <div
+          style="width:54px; height:54px; border-radius:50%; background:rgba(2,132,199,0.12); color:var(--color-primary); display:inline-flex; align-items:center; justify-content:center; font-size:1.4rem; margin-bottom:10px;">
+          <i class="fa-solid fa-lock"></i>
+        </div>
+        <h2 style="margin:0; font-size:1.25rem; color:#0f172a;">Acceso al Panel Admin</h2>
+        <p style="margin:6px 0 0 0; font-size:0.82rem; color:#64748b;">PEHUENIA ONLINE • Ingresá tu contraseña</p>
+      </div>
+      <form id="form-admin-login">
+        <div class="form-group">
+          <label for="admin-login-password">Contraseña</label>
+          <div style="display:flex; gap:6px;">
+            <input type="password" id="admin-login-password" class="form-control"
+              placeholder="Ingresá tu clave de administrador" required autocomplete="current-password">
+            <button type="button" id="btn-toggle-login-pass" class="btn btn-secondary" title="Mostrar u ocultar"
+              style="padding:0 12px;">
+              <i class="fa-regular fa-eye"></i>
+            </button>
+          </div>
+        </div>
+        <div id="admin-login-error"
+          style="display:none; color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; padding:8px 12px; border-radius:6px; font-size:0.82rem; margin-bottom:12px;">
+        </div>
+        <button type="submit" id="btn-admin-login-submit" class="btn btn-primary"
+          style="width:100%; padding:11px; font-weight:700;">
+          <i class="fa-solid fa-right-to-bracket"></i> Ingresar al Panel
+        </button>
+        <p style="margin:12px 0 0 0; text-align:center; font-size:0.75rem; color:#64748b;">
+          <a href="/" style="color:var(--color-primary); text-decoration:none;"><i class="fa-solid fa-arrow-left"></i>
+            Volver al diario público</a>
+        </p>
+      </form>
+    </div>
+  </div>
+
   <!-- Scripts JS -->
-  <script src="admin.js?v=2.4"></script>
+  <script src="admin.js?v=3.0"></script>
 </body>
+
 </html>

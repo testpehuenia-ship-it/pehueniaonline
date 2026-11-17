@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const Parser = require('rss-parser');
 const cheerio = require('cheerio');
 const cron = require('node-cron');
@@ -10,36 +11,69 @@ const telegramPlugin = require('./telegramVideoPlugin');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const parser = new Parser(); // Sin límite de espera de red para soportar servidores lentos y dar tiempo de carga completo
+const parser = new Parser();
 
-app.use(cors());
+// Cabeceras de seguridad HTTP (CSO hardening)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '0');
+  next();
+});
+
+app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
 // Configuración de cabeceras de caché: APIs públicas con caché CDN/navegador, Admin sin caché
 app.use('/api', (req, res, next) => {
-  if (req.path.startsWith('/admin')) {
+  if (req.path.startsWith('/admin') || req.path === '/diag' || req.path === '/cron') {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
   } else {
-    // Permitir a navegadores y CDN de Vercel almacenar en caché respuestas durante 60s/180s
+    // Permitir a navegadores y CDN de Vercel almacenar en caché respuestas públicas
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=180, stale-while-revalidate=300');
   }
   next();
 });
-// Servir archivos estáticos del frontend
-app.use(express.static(path.join(__dirname, 'public')));
+
+// Servir archivos estáticos del frontend con política de caché optimizada
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    setHeaders: (res, filePath) => {
+      const normalized = filePath.replace(/\\/g, '/');
+      if (normalized.includes('/public/uploads/')) {
+        res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      } else if (normalized.includes('/public/widgets/')) {
+        res.setHeader('Cache-Control', 'public, max-age=300');
+      } else if (normalized.includes('/public/admin/')) {
+        res.setHeader('Cache-Control', 'no-store, max-age=0');
+      } else if (normalized.endsWith('.css') || normalized.endsWith('.js')) {
+        res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+      }
+    }
+  })
+);
 
 // Almacén de tareas cron activas para poder cancelarlas/reiniciarlas
 const cronTasks = {};
 
-// Caché en memoria para configuraciones de categorías y publicidades en la nube (evitando latencia)
+// Caché en memoria para configuraciones, publicidades y bundle del Home
 let cachedCategoriasConfig = null;
 let cachedCategoriasConfigTime = 0;
 let cachedPublicidadesConfig = null;
 let cachedPublicidadesConfigTime = 0;
-const CACHE_TTL_MS = 60000; // 60 segundos
+let cachedHomeBundle = null;
+let cachedHomeBundleTime = 0;
+const CACHE_TTL_MS = 60000;
+const HOME_BUNDLE_TTL_MS = 30000;
+
+function invalidarCachePublico() {
+  cachedHomeBundle = null;
+  cachedHomeBundleTime = 0;
+}
 
 
 // ==========================================
@@ -289,19 +323,140 @@ function resolverUrlAbsoluta(urlRelativa, urlPagina) {
 // Helper para optimizar y reducir el peso de imágenes externas usando wsrv.nl (CDN gratuito de compresión y WebP)
 function optimizarUrlImagen(url) {
   if (!url) return '';
-  // Si es una imagen local (/uploads/) o ya está optimizada con wsrv.nl, no la modificamos
   if (url.startsWith('/uploads/') || url.includes('wsrv.nl')) {
     return url;
   }
-  // Si es una imagen de vidanimal.org.ar, no la pasamos por el proxy wsrv.nl (bloquean proxies y da 404)
   if (url.includes('vidanimal.org.ar')) {
     return url;
   }
   if (url.startsWith('http://') || url.startsWith('https://')) {
-    // Redimensionar a un ancho máximo de 1000px y convertir a WebP con calidad del 80%
-    return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=1000&output=webp&q=80`;
+    return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=800&output=webp&q=75&il`;
   }
   return url;
+}
+
+// Validar que exista una URL de imagen de portada real y válida
+function esUrlImagenPortadaValida(url) {
+  const u = String(url || '').trim();
+  if (!u || u.length < 8) return false;
+  if (/^(undefined|null|none|false|about:blank)$/i.test(u)) return false;
+  if (u.startsWith('data:image/svg+xml') && u.length < 300) return false;
+  if (u.startsWith('/uploads/') || u.startsWith('data:image/')) return true;
+  if (u.startsWith('http://') || u.startsWith('https://')) {
+    try {
+      const parsed = new URL(u);
+      return Boolean(parsed.hostname && parsed.hostname.includes('.'));
+    } catch (e) {
+      return false;
+    }
+  }
+  return false;
+}
+
+// Normalización estricta de títulos para impedir noticias repetidas
+function normalizarTituloNoticia(titulo) {
+  return String(titulo || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\(actualizado\)/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function existeNoticiaDuplicada(titulo, urlOriginal = '', excludeId = null) {
+  const normTarget = normalizarTituloNoticia(titulo);
+  const urlTarget = String(urlOriginal || '').trim();
+  return new Promise((resolve) => {
+    db.all('SELECT id, titulo, url_original FROM noticias', (err, rows) => {
+      if (err || !Array.isArray(rows)) return resolve(false);
+      const dup = rows.some((r) => {
+        if (excludeId !== null && String(r.id) === String(excludeId)) return false;
+        if (urlTarget && r.url_original && String(r.url_original).trim() === urlTarget) return true;
+        if (normTarget && normTarget.length >= 6 && normalizarTituloNoticia(r.titulo) === normTarget) return true;
+        return false;
+      });
+      resolve(dup);
+    });
+  });
+}
+
+// Limpia noticias sin portada válida y elimina noticias repetidas (conservando la más reciente)
+async function limpiarNoticiasDuplicadasYSinImagen() {
+  try {
+    const rows = await new Promise((resolve, reject) => {
+      db.all('SELECT id, titulo, imagen_url, url_original, fecha FROM noticias ORDER BY fecha DESC, id DESC', (err, list) => {
+        if (err) reject(err);
+        else resolve(list || []);
+      });
+    });
+
+    const idsSinImagen = [];
+    const idsDuplicadas = [];
+    const seenTitles = new Map();
+    const seenUrls = new Map();
+
+    for (const row of rows) {
+      if (!esUrlImagenPortadaValida(row.imagen_url)) {
+        idsSinImagen.push(row.id);
+        continue;
+      }
+      const normTitle = normalizarTituloNoticia(row.titulo);
+      const cleanUrl = String(row.url_original || '').trim();
+      const dupByUrl = cleanUrl && seenUrls.has(cleanUrl);
+      const dupByTitle = normTitle && normTitle.length >= 6 && seenTitles.has(normTitle);
+
+      if (dupByUrl || dupByTitle) {
+        idsDuplicadas.push(row.id);
+      } else {
+        if (cleanUrl) seenUrls.set(cleanUrl, row.id);
+        if (normTitle && normTitle.length >= 6) seenTitles.set(normTitle, row.id);
+      }
+    }
+
+    const toDelete = [...new Set([...idsSinImagen, ...idsDuplicadas])];
+    if (toDelete.length > 0) {
+      const placeholders = toDelete.map(() => '?').join(',');
+      await new Promise((resolve) => {
+        db.run(`DELETE FROM noticias WHERE id IN (${placeholders})`, toDelete, () => resolve());
+      });
+      invalidarCachePublico();
+      console.log(
+        `🧹 Limpieza de noticias: eliminadas ${idsSinImagen.length} sin portada y ${idsDuplicadas.length} repetidas.`
+      );
+    }
+
+    return {
+      eliminadas_sin_imagen: idsSinImagen.length,
+      eliminadas_duplicadas: idsDuplicadas.length,
+      total_eliminadas: toDelete.length
+    };
+  } catch (err) {
+    console.error('Error en limpiarNoticiasDuplicadasYSinImagen:', err.message);
+    return { eliminadas_sin_imagen: 0, eliminadas_duplicadas: 0, total_eliminadas: 0 };
+  }
+}
+
+// Descargar y parsear feed RSS enviando cabeceras de navegador para evitar bloqueos y timeouts
+async function obtenerFeedRssConCabeceras(urlFeed) {
+  const res = await fetch(urlFeed, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+      'Accept-Language': 'es-AR,es;q=0.9,en;q=0.8',
+      'Cache-Control': 'no-cache'
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} al descargar feed ${urlFeed}`);
+  }
+  const xml = await res.text();
+  if (!xml || !xml.trim()) {
+    throw new Error('Feed vacío');
+  }
+  return parser.parseString(xml);
 }
 
 // ==========================================
@@ -326,7 +481,9 @@ async function procesarCampana(campanaId) {
       try {
         if (telegramPlugin.esFuenteTelegram(campana.url_feed)) {
           const tgResult = await telegramPlugin.ejecutarCampanaTelegram(campana, db);
+          await limpiarNoticiasDuplicadasYSinImagen();
           purgarNoticiasAntiguas(5);
+          invalidarCachePublico();
           console.log(
             `Campaña Telegram "${campana.nombre}" finalizada. Importados: ${tgResult.importados}, omitidos: ${tgResult.omitidos}, rechazados: ${tgResult.rechazados}`
           );
@@ -345,19 +502,18 @@ async function procesarCampana(campanaId) {
         const apiKeys = apiKeyRow && apiKeyRow.valor ? apiKeyRow.valor.split(',').map(k => k.trim()).filter(Boolean) : [];
         const zaiKey = zaiKeyRow ? zaiKeyRow.valor : '';
 
-        // Parsear el feed RSS (con fallback a proxy si falla por bloqueo de IP/firewall, o detección de página HTML para raspado directo)
+        // Parsear el feed RSS (enviando cabeceras de navegador primero, con fallback a HTML o proxy rss2json)
         let feed;
         let esPaginaHtml = false;
         
         try {
-          // Si la URL no parece un feed tradicional, la tratamos como HTML directamente
           if (!campana.url_feed.includes('/feed') && !campana.url_feed.includes('rss') && !campana.url_feed.endsWith('.xml')) {
             esPaginaHtml = true;
           } else {
-            feed = await parser.parseURL(campana.url_feed);
+            feed = await obtenerFeedRssConCabeceras(campana.url_feed);
           }
         } catch (parserErr) {
-          console.warn(`Error al parsear como RSS feed (${campana.url_feed}), probando detección como página HTML...`);
+          console.warn(`Error al parsear como RSS feed (${campana.url_feed}): ${parserErr.message}. Probando fallback...`);
           esPaginaHtml = true;
         }
 
@@ -417,9 +573,9 @@ async function procesarCampana(campanaId) {
             };
           } catch (htmlErr) {
             console.error(`Error al raspar página HTML (${campana.url_feed}):`, htmlErr.message);
-            // Intentar fallback tradicional como última opción
+            // Intentar fallback RSS con cabeceras de navegador como última opción
             try {
-              feed = await parser.parseURL(campana.url_feed);
+              feed = await obtenerFeedRssConCabeceras(campana.url_feed);
             } catch (fallbackErr) {
               console.warn(`Error al conectar con ${campana.url_feed} directamente, intentando fallback vía rss2json...`);
               try {
@@ -495,12 +651,8 @@ async function procesarCampana(campanaId) {
               continue;
             }
 
-            // Verificar si ya existe por URL original
-            const existe = await new Promise((res) => {
-              db.get('SELECT id FROM noticias WHERE url_original = ? OR titulo = ?', [item.link, item.title], (err, row) => res(row));
-            });
-
-            if (existe) {
+            // Verificar si ya existe por URL original o título normalizado
+            if (await existeNoticiaDuplicada(item.title, item.link)) {
               continue; // Saltar si ya existe
             }
 
@@ -871,9 +1023,15 @@ async function procesarCampana(campanaId) {
               }
             }
 
-            // Resolver y optimizar (convertir a WebP y comprimir) URL de la imagen destacada para que sea absoluta
+            // Resolver y validar URL de la imagen destacada (obligatoria antes de publicar)
             if (imagenUrl) {
-              imagenUrl = optimizarUrlImagen(resolverUrlAbsoluta(imagenUrl, item.link || campana.url_feed));
+              const imagenAbsoluta = resolverUrlAbsoluta(imagenUrl, item.link || campana.url_feed);
+              imagenUrl = esUrlImagenPortadaValida(imagenAbsoluta) ? optimizarUrlImagen(imagenAbsoluta) : '';
+            }
+
+            if (!esUrlImagenPortadaValida(imagenUrl)) {
+              console.log(`Omitiendo artículo sin imagen de portada válida: "${item.title}"`);
+              continue;
             }
 
             let tituloFinal = item.title;
@@ -888,10 +1046,23 @@ async function procesarCampana(campanaId) {
               contenidoFinal = reformulado.contenido;
             }
 
-            // Establecer estado
+            // Verificar nuevamente duplicados tras la posible reformulación de título
+            if (await existeNoticiaDuplicada(tituloFinal, item.link)) {
+              console.log(`Omitiendo noticia duplicada tras reformulación: "${tituloFinal}"`);
+              continue;
+            }
+
+            // Establecer estado y fecha (evitar purga inmediata en feeds con fechas mayores a 48h)
             const autoPublicar = (campana.auto_publicar == 1 || campana.auto_publicar === true || campana.auto_publicar === '1');
             const estadoNoticia = autoPublicar ? 'publicado' : 'borrador';
-            const fechaNoticia = item.pubDate ? new Date(item.pubDate).toISOString() : new Date().toISOString();
+            let fechaNoticia = new Date().toISOString();
+            if (item.pubDate) {
+              const parsedDate = new Date(item.pubDate);
+              const ageHours = (Date.now() - parsedDate.getTime()) / (1000 * 60 * 60);
+              if (!isNaN(parsedDate.getTime()) && ageHours <= 48 && ageHours >= -24) {
+                fechaNoticia = parsedDate.toISOString();
+              }
+            }
 
             // Enforce hard constraints on word and character counts (max 900 words, max 6000 characters)
             contenidoFinal = truncarHtml(contenidoFinal, 900, 6000);
@@ -918,8 +1089,10 @@ async function procesarCampana(campanaId) {
           }
         }
 
-        // Purgar noticias con más de 5 días de antigüedad para mantener la base de datos ligera
+        // Limpiar duplicados / posts sin imagen y purgar noticias con más de 5 días de antigüedad
+        await limpiarNoticiasDuplicadasYSinImagen();
         purgarNoticiasAntiguas(5);
+        invalidarCachePublico();
 
         // Actualizar la última fecha de ejecución de la campaña
         const ahora = new Date().toISOString();
@@ -958,6 +1131,7 @@ function purgarNoticiasAntiguas(dias = 5) {
       if (err) {
         console.error(`Error al purgar noticias antiguas (> ${dias} días):`, err.message);
       } else if (this && this.changes > 0) {
+        invalidarCachePublico();
         console.log(`🧹 Purgado de BD: Se eliminaron ${this.changes} noticias con más de ${dias} días de antigüedad.`);
       }
     });
@@ -968,7 +1142,8 @@ function purgarNoticiasAntiguas(dias = 5) {
 
 // Programador automático de cron de campañas
 function inicializarCronCampanas() {
-  // Purgar noticias viejas en el arranque
+  // Limpiar duplicados / posts sin portada y purgar noticias viejas en el arranque
+  limpiarNoticiasDuplicadasYSinImagen().catch(() => {});
   purgarNoticiasAntiguas(5);
 
   // Cancelar tareas existentes
@@ -1211,47 +1386,197 @@ app.get('/api/categorias', (req, res) => {
 });
 
 
-// Obtener últimas noticias (publicadas)
+// Obtener todas las noticias (publicadas, con portada válida y sin repetidas)
 app.get('/api/noticias', (req, res) => {
-  const { categoria, limite = 10, offset = 0 } = req.query;
-  let query = "SELECT n.*, c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug FROM noticias n JOIN categorias c ON n.categoria_id = c.id WHERE n.estado = 'publicado'";
+  const { categoria } = req.query;
+  const limiteNum = Math.min(100, Math.max(1, parseInt(req.query.limite, 10) || 10));
+  const offsetNum = Math.max(0, parseInt(req.query.offset, 10) || 0);
+  let query = `
+    SELECT n.*, c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug
+    FROM noticias n
+    JOIN categorias c ON n.categoria_id = c.id
+    WHERE n.estado = 'publicado' AND TRIM(IFNULL(n.imagen_url, '')) != ''
+  `;
   const params = [];
 
   if (categoria) {
-    query += " AND c.slug = ?";
-    params.push(categoria);
+    query += ' AND c.slug = ?';
+    params.push(String(categoria));
   }
 
-  query += " ORDER BY n.fecha DESC LIMIT ? OFFSET ?";
-  params.push(parseInt(limite), parseInt(offset));
+  query += ' ORDER BY n.fecha DESC, n.id DESC LIMIT ? OFFSET ?';
+  params.push(limiteNum, offsetNum);
 
   db.all(query, params, (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
+    const seenTitles = new Set();
+    const cleanRows = [];
+    for (const r of rows || []) {
+      if (!esUrlImagenPortadaValida(r.imagen_url)) continue;
+      const key = normalizarTituloNoticia(r.titulo);
+      if (key && seenTitles.has(key)) continue;
+      if (key) seenTitles.add(key);
+      cleanRows.push(r);
+    }
+    res.json(cleanRows);
   });
+});
+
+// Endpoint unificado ultra-rápido para carga inicial de portada (Home) en 1 sola petición
+async function construirHomeBundle() {
+  const now = Date.now();
+  if (cachedHomeBundle && now - cachedHomeBundleTime < HOME_BUNDLE_TTL_MS) {
+    return cachedHomeBundle;
+  }
+
+  const [categoriasRaw, cloudConfigWrapper, noticiasRaw, pubRows, reproductoresRaw] = await Promise.all([
+    new Promise((res, rej) => db.all('SELECT * FROM categorias', (err, rows) => (err ? rej(err) : res(rows || [])))),
+    getCategoriasConfigFromCloud(),
+    new Promise((res, rej) =>
+      db.all(
+        `SELECT n.id, n.titulo, n.copete, n.contenido, n.autor, n.fecha, n.categoria_id,
+                n.imagen_url, n.visitas, n.url_original,
+                c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug
+         FROM noticias n
+         JOIN categorias c ON n.categoria_id = c.id
+         WHERE n.estado = 'publicado' AND TRIM(IFNULL(n.imagen_url, '')) != ''
+         ORDER BY n.fecha DESC, n.id DESC
+         LIMIT 250`,
+        (err, rows) => (err ? rej(err) : res(rows || []))
+      )
+    ),
+    new Promise((res, rej) => db.all('SELECT * FROM publicidades WHERE activo = 1', (err, rows) => (err ? rej(err) : res(rows || [])))),
+    new Promise((res, rej) => db.all('SELECT * FROM reproductores WHERE activo = 1', (err, rows) => (err ? rej(err) : res(rows || []))))
+  ]);
+
+  const isOldFormat = cloudConfigWrapper.format === 'old';
+  const cloudData = cloudConfigWrapper.data || {};
+  const categorias = categoriasRaw.map((row) => {
+    const config = isOldFormat ? cloudData[row.slug] || cloudData[row.nombre] : cloudData[row.id];
+    if (!config) return row;
+    return {
+      ...row,
+      diseno_home: config.diseno_home || row.diseno_home,
+      limite_home: config.limite_home || row.limite_home,
+      posicion_home: config.posicion_home || row.posicion_home || 'izquierda',
+      orden: config.orden !== undefined ? config.orden : (row.orden || 0)
+    };
+  });
+
+  // Filtrar noticias con portada válida, deduplicar por título y reducir payload quitando el cuerpo HTML completo
+  const seenTitles = new Set();
+  const noticiasCards = [];
+  for (const n of noticiasRaw) {
+    if (!esUrlImagenPortadaValida(n.imagen_url)) continue;
+    const normTitle = normalizarTituloNoticia(n.titulo);
+    if (normTitle && seenTitles.has(normTitle)) continue;
+    if (normTitle) seenTitles.add(normTitle);
+
+    const resumenRaw = n.copete && String(n.copete).trim()
+      ? String(n.copete).trim()
+      : String(n.contenido || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    const resumen = resumenRaw.length > 140 ? `${resumenRaw.slice(0, 140)}...` : resumenRaw;
+
+    noticiasCards.push({
+      id: n.id,
+      titulo: n.titulo,
+      copete: n.copete || '',
+      resumen,
+      autor: n.autor,
+      fecha: n.fecha,
+      categoria_id: n.categoria_id,
+      categoria_nombre: n.categoria_nombre,
+      categoria_name: n.categoria_name,
+      categoria_slug: n.categoria_slug,
+      imagen_url: n.imagen_url,
+      visitas: n.visitas || 0,
+      url_original: n.url_original || ''
+    });
+  }
+
+  const leftCats = categorias
+    .filter((c) => c.slug !== 'quienes-somos' && c.slug !== 'contacto' && c.posicion_home !== 'derecha')
+    .sort((a, b) => (a.orden || 0) - (b.orden || 0) || a.id - b.id);
+
+  const rightCats = categorias
+    .filter((c) => c.posicion_home === 'derecha')
+    .sort((a, b) => (a.orden || 0) - (b.orden || 0) || a.id - b.id);
+
+  const homeLeft = [];
+  for (const cat of leftCats) {
+    const limite = Math.max(1, parseInt(cat.limite_home, 10) || 3);
+    const items = noticiasCards.filter((n) => n.categoria_id === cat.id).slice(0, limite);
+    if (items.length > 0) homeLeft.push({ cat, noticias: items });
+  }
+
+  const homeRight = [];
+  for (const cat of rightCats) {
+    const limite = Math.max(1, parseInt(cat.limite_home, 10) || 3);
+    const items = noticiasCards.filter((n) => n.categoria_id === cat.id).slice(0, limite);
+    if (items.length > 0) homeRight.push({ cat, noticias: items });
+  }
+
+  let publicidadesActivas = [];
+  try {
+    const cloudAds = await getPublicidadesFromCloud(pubRows);
+    publicidadesActivas = (cloudAds || []).filter((r) => r.activo === 1);
+  } catch (e) {
+    publicidadesActivas = pubRows;
+  }
+
+  cachedHomeBundle = {
+    categorias,
+    ticker: noticiasCards.slice(0, 8).map((n) => ({ id: n.id, titulo: n.titulo })),
+    hero: noticiasCards.slice(0, 3),
+    homeLeft,
+    homeRight,
+    publicidades: publicidadesActivas,
+    reproductores: reproductoresRaw
+  };
+  cachedHomeBundleTime = now;
+  return cachedHomeBundle;
+}
+
+app.get('/api/home-bundle', async (req, res) => {
+  try {
+    const bundle = await construirHomeBundle();
+    res.json(bundle);
+  } catch (err) {
+    console.error('Error al construir /api/home-bundle:', err.message);
+    res.status(500).json({ error: 'No se pudo cargar la portada.' });
+  }
 });
 
 app.get('/api/diag', (req, res) => {
   res.json({
-    databaseType: process.env.TURSO_DATABASE_URL ? 'Turso' : 'Local SQLite',
-    hasDbUrl: !!process.env.TURSO_DATABASE_URL,
-    hasAuthToken: !!process.env.TURSO_AUTH_TOKEN,
-    dbUrl: process.env.TURSO_DATABASE_URL
+    status: 'ok',
+    databaseType: process.env.TURSO_DATABASE_URL ? 'Turso' : 'Local SQLite'
   });
 });
 
 // Obtener una noticia por ID y registrar visita (lectura)
-app.get('/api/noticias/:id', (req, res) => {
-  const id = req.params.id;
-  db.get('SELECT n.*, c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug FROM noticias n JOIN categorias c ON n.categoria_id = c.id WHERE n.id = ?', [id], (err, row) => {
-    if (err) return res.status(500).json({ error: err.message });
-    if (!row) return res.status(404).json({ error: 'Noticia no encontrada' });
+app.get('/api/noticias/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) {
+    return res.status(400).json({ error: 'ID de noticia inválido' });
+  }
 
-    // Incrementar visitas
-    db.run('UPDATE noticias SET visitas = visitas + 1 WHERE id = ?', [id]);
+  db.get(
+    'SELECT n.*, c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug FROM noticias n JOIN categorias c ON n.categoria_id = c.id WHERE n.id = ?',
+    [id],
+    async (err, row) => {
+      if (err) return res.status(500).json({ error: err.message });
+      if (!row) return res.status(404).json({ error: 'Noticia no encontrada' });
 
-    res.json(row);
-  });
+      if (row.estado !== 'publicado') {
+        const isAdmin = await verificarAdminRequest(req);
+        if (!isAdmin) return res.status(404).json({ error: 'Noticia no encontrada' });
+      }
+
+      db.run('UPDATE noticias SET visitas = visitas + 1 WHERE id = ?', [id]);
+      res.json(row);
+    }
+  );
 });
 
 // Obtener reproductores de audio activos
@@ -1262,14 +1587,263 @@ app.get('/api/reproductores', (req, res) => {
   });
 });
 
-// Obtener configuraciones públicas
+// Obtener configuraciones públicas (lista blanca estricta — sin secretos ni hashes)
+const PUBLIC_CONFIG_WHITELIST = new Set([
+  'nombre_diario',
+  'clima_ciudad',
+  'analytics_id',
+  'cloudinary_cloud_name',
+  'cloudinary_upload_preset'
+]);
+
 app.get('/api/configuraciones', (req, res) => {
-  db.all('SELECT clave, valor FROM configuraciones WHERE clave != "gemini_api_key"', (err, rows) => {
+  db.all('SELECT clave, valor FROM configuraciones', (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
     const config = {};
-    rows.forEach(r => { config[r.clave] = r.valor; });
+    (rows || []).forEach((r) => {
+      if (PUBLIC_CONFIG_WHITELIST.has(r.clave)) {
+        config[r.clave] = r.valor;
+      }
+    });
     res.json(config);
   });
+});
+
+// ==========================================
+// SEGURIDAD Y AUTENTICACIÓN DEL PANEL ADMIN
+// ==========================================
+const ADMIN_COOKIE_NAME = 'ph_admin_token';
+const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_DEFAULT_PASSWORD || 'admin2026';
+const SESSION_SECRET_BASE = process.env.ADMIN_SESSION_SECRET || process.env.TURSO_AUTH_TOKEN || 'pehuenia-online-admin-hmac-2026';
+const ADMIN_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+let cachedAdminPasswordHash = null;
+const loginAttemptsByIp = new Map();
+
+function hashAdminPassword(plainPassword) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(plainPassword), salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyAdminPassword(plainPassword, storedHash) {
+  if (!storedHash || !String(storedHash).startsWith('scrypt:')) return false;
+  const parts = String(storedHash).split(':');
+  if (parts.length !== 3) return false;
+  try {
+    const salt = parts[1];
+    const expected = Buffer.from(parts[2], 'hex');
+    const actual = crypto.scryptSync(String(plainPassword || ''), salt, 64);
+    if (expected.length !== actual.length) return false;
+    return crypto.timingSafeEqual(expected, actual);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function getOrInitAdminPasswordHash() {
+  if (cachedAdminPasswordHash) return cachedAdminPasswordHash;
+
+  const row = await new Promise((resolve) => {
+    db.get("SELECT valor FROM configuraciones WHERE clave = 'admin_password_hash' LIMIT 1", (err, r) => {
+      resolve(!err && r && r.valor ? r.valor : null);
+    });
+  });
+
+  if (row && row.startsWith('scrypt:')) {
+    cachedAdminPasswordHash = row;
+    return cachedAdminPasswordHash;
+  }
+
+  const initialHash = hashAdminPassword(DEFAULT_ADMIN_PASSWORD);
+  cachedAdminPasswordHash = initialHash;
+  await new Promise((resolve) => {
+    db.run(
+      "INSERT OR REPLACE INTO configuraciones (clave, valor) VALUES ('admin_password_hash', ?)",
+      [initialHash],
+      () => resolve()
+    );
+  });
+  return initialHash;
+}
+
+function signAdminToken(passwordHash) {
+  const payload = Buffer.from(
+    JSON.stringify({
+      role: 'admin',
+      iat: Date.now(),
+      exp: Date.now() + ADMIN_TOKEN_TTL_MS
+    })
+  ).toString('base64url');
+  const hmacKey = crypto.createHmac('sha256', SESSION_SECRET_BASE).update(String(passwordHash)).digest();
+  const sig = crypto.createHmac('sha256', hmacKey).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminToken(token, passwordHash) {
+  if (!token || !passwordHash || !String(token).includes('.')) return false;
+  const parts = String(token).split('.');
+  if (parts.length !== 2) return false;
+  const [payloadB64, sigB64] = parts;
+  try {
+    const hmacKey = crypto.createHmac('sha256', SESSION_SECRET_BASE).update(String(passwordHash)).digest();
+    const expectedSig = crypto.createHmac('sha256', hmacKey).update(payloadB64).digest('base64url');
+    const bufA = Buffer.from(sigB64);
+    const bufB = Buffer.from(expectedSig);
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) return false;
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!payload || payload.role !== 'admin' || !payload.exp || Date.now() > payload.exp) return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function extractAdminToken(req) {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  if (req.headers['x-admin-token']) {
+    return String(req.headers['x-admin-token']).trim();
+  }
+  const cookieHeader = req.headers.cookie || '';
+  const cookies = cookieHeader.split(';');
+  for (const c of cookies) {
+    const idx = c.indexOf('=');
+    if (idx > 0) {
+      const k = c.slice(0, idx).trim();
+      const v = c.slice(idx + 1).trim();
+      if (k === ADMIN_COOKIE_NAME) {
+        return decodeURIComponent(v);
+      }
+    }
+  }
+  return '';
+}
+
+async function verificarAdminRequest(req) {
+  try {
+    const token = extractAdminToken(req);
+    if (!token) return false;
+    const passwordHash = await getOrInitAdminPasswordHash();
+    return verifyAdminToken(token, passwordHash);
+  } catch (e) {
+    return false;
+  }
+}
+
+function getClientIp(req) {
+  const fwd = req.headers['x-forwarded-for'];
+  if (fwd) return String(fwd).split(',')[0].trim();
+  return req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
+}
+
+function setAdminSessionCookie(req, res, token) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const parts = [
+    `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${Math.floor(ADMIN_TOKEN_TTL_MS / 1000)}`
+  ];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearAdminSessionCookie(req, res) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  const parts = [`${ADMIN_COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (isHttps) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+app.post('/api/admin/login', async (req, res) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const attempt = loginAttemptsByIp.get(ip);
+  if (attempt && attempt.resetAt > now && attempt.count >= 10) {
+    return res.status(429).json({ error: 'Demasiados intentos fallidos. Esperá unos minutos antes de reintentar.' });
+  }
+
+  const password = String((req.body && req.body.password) || '');
+  if (!password) {
+    return res.status(400).json({ error: 'Ingresá la contraseña de administrador.' });
+  }
+
+  try {
+    const passwordHash = await getOrInitAdminPasswordHash();
+    if (!verifyAdminPassword(password, passwordHash)) {
+      const nextCount = attempt && attempt.resetAt > now ? attempt.count + 1 : 1;
+      loginAttemptsByIp.set(ip, { count: nextCount, resetAt: now + 10 * 60 * 1000 });
+      return res.status(401).json({ error: 'Contraseña incorrecta.' });
+    }
+
+    loginAttemptsByIp.delete(ip);
+    const token = signAdminToken(passwordHash);
+    setAdminSessionCookie(req, res, token);
+    res.json({ ok: true, token });
+  } catch (err) {
+    console.error('Error en login admin:', err.message);
+    res.status(500).json({ error: 'Error al validar credenciales.' });
+  }
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  clearAdminSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/auth-status', async (req, res) => {
+  const authenticated = await verificarAdminRequest(req);
+  res.json({ authenticated });
+});
+
+// Middleware de protección obligatorio para todas las rutas /api/admin/* restantes
+app.use('/api/admin', async (req, res, next) => {
+  if (req.path === '/login' || req.path === '/logout' || req.path === '/auth-status') {
+    return next();
+  }
+  const ok = await verificarAdminRequest(req);
+  if (!ok) {
+    return res.status(401).json({ error: 'Sesión administrativa requerida. Iniciá sesión con tu contraseña.', authRequired: true });
+  }
+  next();
+});
+
+app.post('/api/admin/cambiar-password', async (req, res) => {
+  const currentPassword = String((req.body && req.body.currentPassword) || '');
+  const newPassword = String((req.body && req.body.newPassword) || '');
+
+  if (!currentPassword || !newPassword) {
+    return res.status(400).json({ error: 'Completá la contraseña actual y la nueva contraseña.' });
+  }
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres.' });
+  }
+
+  try {
+    const currentHash = await getOrInitAdminPasswordHash();
+    if (!verifyAdminPassword(currentPassword, currentHash)) {
+      return res.status(401).json({ error: 'La contraseña actual ingresada es incorrecta.' });
+    }
+
+    const newHash = hashAdminPassword(newPassword);
+    await new Promise((resolve, reject) => {
+      db.run(
+        "INSERT OR REPLACE INTO configuraciones (clave, valor) VALUES ('admin_password_hash', ?)",
+        [newHash],
+        (err) => (err ? reject(err) : resolve())
+      );
+    });
+    cachedAdminPasswordHash = newHash;
+    const newToken = signAdminToken(newHash);
+    setAdminSessionCookie(req, res, newToken);
+    res.json({ ok: true, token: newToken, message: 'Contraseña actualizada correctamente.' });
+  } catch (err) {
+    console.error('Error al cambiar contraseña admin:', err.message);
+    res.status(500).json({ error: 'No se pudo actualizar la contraseña.' });
+  }
 });
 
 // --- APIs de Administración ---
@@ -1300,29 +1874,51 @@ app.get('/api/admin/noticias', (req, res) => {
   });
 });
 
-// Crear noticia
-app.post('/api/admin/noticias', (req, res) => {
-  const { titulo, contenido, copete, autor, categoria_id, imagen_url, estado } = req.body;
+// Crear noticia (exige imagen de portada válida y no permite títulos repetidos)
+app.post('/api/admin/noticias', async (req, res) => {
+  const { titulo, contenido, copete, autor, categoria_id, imagen_url, estado } = req.body || {};
+  if (!titulo || !String(titulo).trim()) {
+    return res.status(400).json({ error: 'El título es obligatorio.' });
+  }
+  if (!esUrlImagenPortadaValida(imagen_url)) {
+    return res.status(400).json({ error: 'La noticia debe incluir una imagen de portada válida para poder publicarse.' });
+  }
+  if (await existeNoticiaDuplicada(titulo, '')) {
+    return res.status(409).json({ error: 'Ya existe una noticia con este título. No se permiten noticias repetidas.' });
+  }
+
   const fecha = new Date().toISOString();
   db.run(`
     INSERT INTO noticias (titulo, contenido, copete, autor, fecha, categoria_id, imagen_url, estado)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `, [titulo, contenido, copete, autor, fecha, categoria_id, imagen_url, estado], function(err) {
+  `, [String(titulo).trim(), contenido, copete, autor, fecha, categoria_id, String(imagen_url).trim(), estado], function(err) {
     if (err) return res.status(500).json({ error: err.message });
+    invalidarCachePublico();
     res.json({ id: this.lastID, message: 'Noticia creada con éxito' });
   });
 });
 
 // Editar noticia
-app.put('/api/admin/noticias/:id', (req, res) => {
+app.put('/api/admin/noticias/:id', async (req, res) => {
   const id = req.params.id;
-  const { titulo, contenido, copete, autor, categoria_id, imagen_url, estado } = req.body;
+  const { titulo, contenido, copete, autor, categoria_id, imagen_url, estado } = req.body || {};
+  if (!titulo || !String(titulo).trim()) {
+    return res.status(400).json({ error: 'El título es obligatorio.' });
+  }
+  if (!esUrlImagenPortadaValida(imagen_url)) {
+    return res.status(400).json({ error: 'La noticia debe mantener una imagen de portada válida.' });
+  }
+  if (await existeNoticiaDuplicada(titulo, '', id)) {
+    return res.status(409).json({ error: 'Ya existe otra noticia con ese título.' });
+  }
+
   db.run(`
     UPDATE noticias
     SET titulo = ?, contenido = ?, copete = ?, autor = ?, categoria_id = ?, imagen_url = ?, estado = ?
     WHERE id = ?
-  `, [titulo, contenido, copete, autor, categoria_id, imagen_url, estado, id], (err) => {
+  `, [String(titulo).trim(), contenido, copete, autor, categoria_id, String(imagen_url).trim(), estado, id], (err) => {
     if (err) return res.status(500).json({ error: err.message });
+    invalidarCachePublico();
     res.json({ message: 'Noticia actualizada con éxito' });
   });
 });
@@ -1332,7 +1928,17 @@ app.delete('/api/admin/noticias/:id', (req, res) => {
   const id = req.params.id;
   db.run('DELETE FROM noticias WHERE id = ?', [id], (err) => {
     if (err) return res.status(500).json({ error: err.message });
+    invalidarCachePublico();
     res.json({ message: 'Noticia eliminada con éxito' });
+  });
+});
+
+// Limpiar manualmente noticias repetidas y noticias sin imagen de portada
+app.post('/api/admin/noticias/limpiar-duplicados', async (req, res) => {
+  const resultado = await limpiarNoticiasDuplicadasYSinImagen();
+  res.json({
+    message: `Limpieza completada: ${resultado.eliminadas_duplicadas} repetidas y ${resultado.eliminadas_sin_imagen} sin portada eliminadas.`,
+    ...resultado
   });
 });
 
@@ -1430,9 +2036,9 @@ app.post('/api/admin/reformular', async (req, res) => {
   });
 });
 
-// Obtener todas las configuraciones administrativas (incluyendo API key)
+// Obtener todas las configuraciones administrativas (excluyendo hash de contraseña)
 app.get('/api/admin/configuraciones', (req, res) => {
-  db.all('SELECT * FROM configuraciones', (err, rows) => {
+  db.all("SELECT * FROM configuraciones WHERE clave != 'admin_password_hash'", (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
     const config = {};
     rows.forEach(r => { config[r.clave] = r.valor; });
@@ -1440,17 +2046,19 @@ app.get('/api/admin/configuraciones', (req, res) => {
   });
 });
 
-// Guardar configuraciones
+// Guardar configuraciones (impide sobrescribir admin_password_hash por esta vía)
 app.post('/api/admin/configuraciones', (req, res) => {
-  const configs = req.body; // Objeto de clave-valor
+  const configs = req.body || {};
   const stmt = db.prepare('INSERT OR REPLACE INTO configuraciones (clave, valor) VALUES (?, ?)');
   
   db.serialize(() => {
     Object.keys(configs).forEach((key) => {
+      if (key === 'admin_password_hash') return;
       stmt.run(key, configs[key]);
     });
     stmt.finalize((err) => {
       if (err) return res.status(500).json({ error: err.message });
+      invalidarCachePublico();
       res.json({ message: 'Configuraciones guardadas con éxito' });
     });
   });
@@ -1616,7 +2224,7 @@ app.get('/categoria/:slug/feed', (req, res) => {
     if (err) return res.status(500).send('Error de base de datos (get category): ' + err.message);
     if (!category) return res.status(404).send('Categoría no encontrada');
 
-    db.all('SELECT n.*, c.nombre as categoria_nombre FROM noticias n JOIN categorias c ON n.categoria_id = c.id WHERE c.slug = ? AND n.estado = \'publicado\' ORDER BY n.fecha DESC LIMIT 20', [slug], (err, rows) => {
+    db.all("SELECT n.*, c.nombre as categoria_nombre FROM noticias n JOIN categorias c ON n.categoria_id = c.id WHERE c.slug = ? AND n.estado = 'publicado' AND TRIM(IFNULL(n.imagen_url, '')) != '' ORDER BY n.fecha DESC LIMIT 20", [slug], (err, rows) => {
       if (err) return res.status(500).send('Error de base de datos (get noticias): ' + err.message);
 
       const protocol = req.headers['x-forwarded-proto'] || 'http';
@@ -1635,16 +2243,20 @@ app.get('/categoria/:slug/feed', (req, res) => {
 
       const obtenerImagenOriginal = (url) => {
         if (!url) return '';
-        if (url.includes('wsrv.nl')) {
+        let resolved = url;
+        if (resolved.includes('wsrv.nl')) {
           try {
-            const parsed = new URL(url);
+            const parsed = new URL(resolved);
             const original = parsed.searchParams.get('url');
-            if (original) return decodeURIComponent(original);
+            if (original) resolved = decodeURIComponent(original);
           } catch (e) {
             // fallback
           }
         }
-        return url;
+        if (resolved.startsWith('/')) {
+          return `${siteUrl}${resolved}`;
+        }
+        return resolved;
       };
 
       const obtenerTipoMime = (url) => {
@@ -1678,12 +2290,12 @@ app.get('/categoria/:slug/feed', (req, res) => {
 `;
 
       rows.forEach(n => {
+        if (!esUrlImagenPortadaValida(n.imagen_url)) return;
         const itemUrl = `${siteUrl}/#/noticia/${n.id}`;
         const pubDate = new Date(n.fecha).toUTCString();
-        const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=600';
-        const originalImg = obtenerImagenOriginal(n.imagen_url || defaultImg);
+        const originalImg = obtenerImagenOriginal(n.imagen_url);
         const mimeType = obtenerTipoMime(originalImg);
-        const fullContentHtml = `<p><img src="${originalImg}" alt="${n.titulo}" /></p>${n.contenido}`;
+        const fullContentHtml = `<p><img src="${originalImg}" alt="${escapeXmlAttr(n.titulo)}" /></p>${n.contenido}`;
 
         xml += `	<item>
 		<title><![CDATA[${n.titulo}]]></title>
@@ -1724,6 +2336,7 @@ app.get('/api/admin/publicidades', (req, res) => {
 // Crear publicidad
 app.post('/api/admin/publicidades', (req, res) => {
   cachedPublicidadesConfig = null; // Invalida caché
+  invalidarCachePublico();
   const { nombre, tipo, formato, url_archivo, url_destino, activo } = req.body;
   
   db.all('SELECT * FROM publicidades ORDER BY id DESC', async (err, rows) => {
@@ -1760,6 +2373,7 @@ app.post('/api/admin/publicidades', (req, res) => {
 // Actualizar publicidad
 app.put('/api/admin/publicidades/:id', (req, res) => {
   cachedPublicidadesConfig = null; // Invalida caché
+  invalidarCachePublico();
   const id = parseInt(req.params.id, 10);
   const { nombre, tipo, formato, url_archivo, url_destino, activo } = req.body;
   
@@ -1808,6 +2422,7 @@ app.put('/api/admin/publicidades/:id', (req, res) => {
 // Eliminar publicidad
 app.delete('/api/admin/publicidades/:id', (req, res) => {
   cachedPublicidadesConfig = null; // Invalida caché
+  invalidarCachePublico();
   const id = parseInt(req.params.id, 10);
   
   db.all('SELECT * FROM publicidades ORDER BY id DESC', async (err, rows) => {
@@ -1831,6 +2446,7 @@ app.delete('/api/admin/publicidades/:id', (req, res) => {
 // Actualizar configuración de diseño y límite de una categoría (guardando en SQLite y sincronizando con la nube)
 app.put('/api/admin/categorias/:id', (req, res) => {
   cachedCategoriasConfig = null; // Invalida caché de categorías
+  invalidarCachePublico();
   const id = parseInt(req.params.id, 10);
   const { diseno_home, limite_home, posicion_home, orden } = req.body;
   
@@ -1952,6 +2568,7 @@ app.put('/api/admin/categorias/:id', (req, res) => {
 // Endpoint bulk para actualizar configuraciones de categorías en lote (bulk)
 app.put('/api/admin/categorias-bulk', (req, res) => {
   cachedCategoriasConfig = null; // Invalida caché de categorías
+  invalidarCachePublico();
   const updates = req.body;
   if (!Array.isArray(updates)) {
     return res.status(400).json({ error: 'Payload must be an array of category updates.' });
@@ -2142,6 +2759,8 @@ app.post('/api/admin/telegram/preview', async (req, res) => {
 app.post('/api/admin/telegram/publicar', async (req, res) => {
   try {
     const result = await telegramPlugin.publicarNoticiaTelegram(req.body || {}, db);
+    await limpiarNoticiasDuplicadasYSinImagen();
+    invalidarCachePublico();
     res.json({
       message: 'Noticia con video y portada generada publicada con éxito.',
       noticia: result
@@ -2155,7 +2774,9 @@ app.post('/api/admin/telegram/publicar', async (req, res) => {
 app.post('/api/admin/telegram/importar-lote', async (req, res) => {
   try {
     const result = await telegramPlugin.importarLoteTelegram(req.body || {}, db);
+    await limpiarNoticiasDuplicadasYSinImagen();
     purgarNoticiasAntiguas(5);
+    invalidarCachePublico();
     res.json({
       message: `Importación finalizada: ${result.importados} publicadas, ${result.omitidos} ya existentes, ${result.rechazados} bloqueadas por filtro de seguridad.`,
       ...result

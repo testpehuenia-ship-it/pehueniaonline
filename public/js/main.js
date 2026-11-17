@@ -46,32 +46,104 @@ document.addEventListener('DOMContentLoaded', () => {
   let adsGeneradosGridCount = 0;
 
   // ==========================================
-  // OPTIMIZADOR DE IMÁGENES (CDN PROXY WSRV.NL)
+  // OPTIMIZADOR DE IMÁGENES (CDN PROXY WSRV.NL + FALLBACK AUTOMÁTICO)
   // ==========================================
 
-  function getOptimizedImageUrl(url, width = 600, quality = 75) {
+  function getCanonicalImgSize(width = 480) {
+    return width >= 650 ? 800 : 480;
+  }
+
+  function extractRawImageUrl(url) {
     if (!url) return '';
-    // Archivos locales subidos o dominios con bloqueo de proxy
-    if (url.startsWith('/uploads/') || url.includes('vidanimal.org.ar')) {
-      return url;
-    }
-    // Si ya es una URL de wsrv.nl, reajustamos dimensiones y calidad
     if (url.includes('wsrv.nl')) {
       try {
         const urlObj = new URL(url);
         const originalUrl = urlObj.searchParams.get('url');
-        if (originalUrl) {
-          return `https://wsrv.nl/?url=${encodeURIComponent(originalUrl)}&w=${width}&output=webp&q=${quality}`;
-        }
+        if (originalUrl) return originalUrl;
       } catch (e) {
         return url;
       }
     }
-    // Si es URL externa http/https, redimensionar y comprimir en WebP
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${width}&output=webp&q=${quality}`;
+    return url;
+  }
+
+  function getOptimizedImageUrl(url, width = 480, quality = 75) {
+    if (!url) return '';
+    const canonicalWidth = getCanonicalImgSize(width);
+    if (url.startsWith('/uploads/') || url.includes('vidanimal.org.ar') || url.startsWith('data:')) {
+      return url;
+    }
+    const rawOriginal = extractRawImageUrl(url);
+    if (rawOriginal.startsWith('http://') || rawOriginal.startsWith('https://')) {
+      return `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=${canonicalWidth}&output=webp&q=${quality}&il`;
     }
     return url;
+  }
+
+  // Fallback transparente si wsrv.nl tarda o falla al cargar una imagen externa
+  document.addEventListener('error', (e) => {
+    const target = e.target;
+    if (!target || target.tagName !== 'IMG') return;
+    const rawSrc = target.getAttribute('data-raw-src');
+    if (rawSrc && !target.dataset.fallbackApplied) {
+      target.dataset.fallbackApplied = '1';
+      target.src = rawSrc;
+    }
+  }, true);
+
+  function sanitizeTextForAttr(str) {
+    return String(str || '').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // ==========================================
+  // CONSENTIMIENTO DE COOKIES Y GDPR
+  // ==========================================
+
+  function setupCookieConsent() {
+    const CONSENT_KEY = 'ph_cookie_consent';
+    const banner = document.getElementById('cookie-consent-banner');
+    const modal = document.getElementById('gdpr-privacy-modal');
+    const btnAccept = document.getElementById('btn-cookie-accept');
+    const btnEssential = document.getElementById('btn-cookie-essential');
+    const btnPolicy = document.getElementById('btn-cookie-policy');
+    const btnCloseModal = document.getElementById('btn-gdpr-close');
+    const btnModalAccept = document.getElementById('btn-gdpr-accept');
+    const btnModalEssential = document.getElementById('btn-gdpr-essential');
+    const footerPrivacyLink = document.getElementById('footer-privacy-link');
+
+    const savePreference = (level) => {
+      try {
+        localStorage.setItem(CONSENT_KEY, JSON.stringify({ level, updatedAt: Date.now() }));
+      } catch (e) {}
+      if (banner) banner.style.display = 'none';
+      if (modal) modal.classList.remove('active');
+    };
+
+    const existing = (() => {
+      try { return localStorage.getItem(CONSENT_KEY); } catch (e) { return null; }
+    })();
+
+    if (!existing && banner) {
+      setTimeout(() => { banner.style.display = 'block'; }, 350);
+    }
+
+    if (btnAccept) btnAccept.addEventListener('click', () => savePreference('all'));
+    if (btnEssential) btnEssential.addEventListener('click', () => savePreference('essential'));
+    if (btnModalAccept) btnModalAccept.addEventListener('click', () => savePreference('all'));
+    if (btnModalEssential) btnModalEssential.addEventListener('click', () => savePreference('essential'));
+
+    const openPolicyModal = (e) => {
+      if (e) e.preventDefault();
+      if (modal) modal.classList.add('active');
+    };
+    if (btnPolicy) btnPolicy.addEventListener('click', openPolicyModal);
+    if (footerPrivacyLink) footerPrivacyLink.addEventListener('click', openPolicyModal);
+    if (btnCloseModal && modal) btnCloseModal.addEventListener('click', () => modal.classList.remove('active'));
+    if (modal) {
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.remove('active');
+      });
+    }
   }
 
   // ==========================================
@@ -81,23 +153,40 @@ document.addEventListener('DOMContentLoaded', () => {
   function init() {
     setupDateTime();
     setupTheme();
-    setupWeather();
     setupRates();
     setupEventListeners();
-    
-    // Cargar publicidades y contenidos en paralelo (eliminando bloqueos secuenciales)
-    fetchPublicidades();
-    fetchNoticiasTicker();
-    fetchNoticiasHero();
-    fetchNoticiasHomeCategorias();
-    fetchReproductoresAudio();
-
-    // Cargar widgets de barra lateral
-    renderClimaSemanal();
-    renderSidebarCategoriesDynamically();
-
-    // Resolver ruta inicial según hash actual
+    setupCookieConsent();
+    cargarHomeBundle();
     handleRoute();
+  }
+
+  async function cargarHomeBundle() {
+    try {
+      const res = await fetch('/api/home-bundle');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const bundle = await res.json();
+
+      publicidadesCargadas = bundle.publicidades || [];
+      desplegarPublicidadesEstaticas();
+      desplegarPopupPublicitario();
+
+      renderTickerNoticias(bundle.ticker || []);
+      renderHeroNoticias(bundle.hero || []);
+      renderHomeLeftCategories(bundle.homeLeft || []);
+
+      state.reproductores = bundle.reproductores || [];
+      renderReproductores();
+
+      renderSidebarCategoriesFromData(bundle.homeRight || []);
+    } catch (err) {
+      console.warn('Fallback carga paralela tras error en /api/home-bundle:', err.message);
+      fetchPublicidades();
+      fetchNoticiasTicker();
+      fetchNoticiasHero();
+      fetchNoticiasHomeCategorias();
+      fetchReproductoresAudio();
+      renderSidebarCategoriesDynamically();
+    }
   }
 
   // ==========================================
@@ -267,23 +356,27 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================
 
   // Ticker de Noticias de Última Hora
+  function renderTickerNoticias(noticias) {
+    if (!elements.tickerTrack) return;
+    if (!noticias || noticias.length === 0) {
+      elements.tickerTrack.innerHTML = '<span>Bienvenido a Pehuenia Online - Diario Digital de la Cordillera</span>';
+      return;
+    }
+
+    elements.tickerTrack.innerHTML = '';
+    noticias.forEach(noticia => {
+      const span = document.createElement('span');
+      span.textContent = noticia.titulo;
+      span.addEventListener('click', () => { window.location.hash = '#/noticia/' + noticia.id; });
+      elements.tickerTrack.appendChild(span);
+    });
+  }
+
   async function fetchNoticiasTicker() {
     try {
       const res = await fetch('/api/noticias?limite=8');
       const noticias = await res.json();
-      
-      if (noticias.length === 0) {
-        elements.tickerTrack.innerHTML = '<span>Bienvenido a Pehuenia Online - Diario Digital de la Cordillera</span>';
-        return;
-      }
-
-      elements.tickerTrack.innerHTML = '';
-      noticias.forEach(noticia => {
-        const span = document.createElement('span');
-        span.textContent = noticia.titulo;
-        span.addEventListener('click', () => { window.location.hash = '#/noticia/' + noticia.id; });
-        elements.tickerTrack.appendChild(span);
-      });
+      renderTickerNoticias(noticias);
     } catch (error) {
       console.error('Error al cargar noticias del ticker:', error);
       elements.tickerTrack.innerHTML = '<span>Manténgase informado con Pehuenia Online</span>';
@@ -291,36 +384,25 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Grid del Hero
+  function renderHeroNoticias(noticias) {
+    if (!elements.heroGrid) return;
+    const validas = (noticias || []).filter(n => n && n.imagen_url);
+    if (validas.length === 0) {
+      elements.heroGrid.innerHTML = '<div class="no-news-message">No hay noticias publicadas actualmente.</div>';
+      return;
+    }
+
+    elements.heroGrid.innerHTML = '';
+    elements.heroGrid.appendChild(createHeroItemMarkup(validas[0], 'large', true));
+    if (validas[1]) elements.heroGrid.appendChild(createHeroItemMarkup(validas[1], 'medium', false));
+    if (validas[2]) elements.heroGrid.appendChild(createHeroItemMarkup(validas[2], 'small', false));
+  }
+
   async function fetchNoticiasHero() {
     try {
       const res = await fetch('/api/noticias?limite=3');
       const noticias = await res.json();
-      
-      if (noticias.length === 0) {
-        elements.heroGrid.innerHTML = '<div class="no-news-message">No hay noticias publicadas actualmente.</div>';
-        return;
-      }
-
-      elements.heroGrid.innerHTML = '';
-      
-      // Primera noticia (Grande / LCP Hero Principal)
-      const primary = noticias[0];
-      const primaryCard = createHeroItemMarkup(primary, 'large', true);
-      elements.heroGrid.appendChild(primaryCard);
-
-      // Segunda noticia (Mediana)
-      if (noticias[1]) {
-        const secondary = noticias[1];
-        const secondaryCard = createHeroItemMarkup(secondary, 'medium', false);
-        elements.heroGrid.appendChild(secondaryCard);
-      }
-
-      // Tercera noticia (Pequeña)
-      if (noticias[2]) {
-        const tertiary = noticias[2];
-        const tertiaryCard = createHeroItemMarkup(tertiary, 'small', false);
-        elements.heroGrid.appendChild(tertiaryCard);
-      }
+      renderHeroNoticias(noticias);
     } catch (error) {
       console.error('Error al cargar noticias del Hero:', error);
       elements.heroGrid.innerHTML = '<div class="no-news-message">Error al cargar la portada.</div>';
@@ -331,10 +413,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const item = document.createElement('div');
     item.className = `hero-item ${sizeClass}`;
     
-    const defaultImg = 'https://images.unsplash.com/photo-1504711434969-e33886168f5c?q=80&w=600';
-    const rawImg = noticia.imagen_url || defaultImg;
-    const targetWidth = isPrimary ? 800 : (sizeClass === 'medium' ? 500 : 400);
+    const rawImg = noticia.imagen_url || '';
+    const targetWidth = isPrimary ? 800 : 480;
     const imagen = getOptimizedImageUrl(rawImg, targetWidth, 75);
+    const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
     
     const fechaFormateada = new Date(noticia.fecha).toLocaleDateString('es-AR');
     const imgAttributes = isPrimary 
@@ -342,9 +424,9 @@ document.addEventListener('DOMContentLoaded', () => {
       : `loading="lazy" decoding="async"`;
 
     item.innerHTML = `
-      <img src="${imagen}" alt="${noticia.titulo}" ${imgAttributes}>
+      <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" ${imgAttributes}>
       <div class="hero-overlay">
-        <span class="hero-category">${noticia.categoria_name}</span>
+        <span class="hero-category">${noticia.categoria_name || noticia.categoria_nombre || ''}</span>
         <h3 class="hero-title">${noticia.titulo}</h3>
         <span class="hero-meta">${fechaFormateada} | Lecturas: ${noticia.visitas}</span>
       </div>
@@ -354,23 +436,108 @@ document.addEventListener('DOMContentLoaded', () => {
     return item;
   }
 
-  // Cargar categorías y renderizarlas en paralelo sin bloqueos secuenciales
+  function renderHomeLeftCategories(categoryResults) {
+    const container = document.getElementById('dynamic-home-categories');
+    if (!container) return;
+
+    adsGeneradosGridCount = 0;
+    container.innerHTML = '';
+    let indexC = 0;
+
+    for (const { cat, noticias } of (categoryResults || [])) {
+      const conPortada = (noticias || []).filter(n => n && n.imagen_url);
+      if (conPortada.length === 0) continue;
+
+      const diseno = cat.diseno_home || 'grid';
+      let span = 3;
+      if (diseno === 'list') span = 1;
+
+      const sectionBlock = document.createElement('section');
+      sectionBlock.className = `category-block cat-block-span-${span}`;
+      sectionBlock.innerHTML = `<h2 class="category-title" style="border-left: 4px solid var(--color-orange); padding-left: 10px; cursor: pointer; display: inline-block; transition: var(--transition-ease);">${cat.nombre}</h2>`;
+
+      const titleEl = sectionBlock.querySelector('.category-title');
+      if (titleEl) {
+        titleEl.addEventListener('click', () => {
+          window.location.hash = '#/categoria/' + cat.slug;
+        });
+      }
+
+      const postsContainer = document.createElement('div');
+      if (diseno === 'carousel') {
+        postsContainer.className = 'posts-carousel';
+        conPortada.forEach(noticia => postsContainer.appendChild(createPostCardMarkup(noticia)));
+      } else if (diseno === 'list') {
+        postsContainer.className = 'posts-list';
+        conPortada.forEach(noticia => postsContainer.appendChild(createPostListRowMarkup(noticia)));
+      } else if (diseno === 'featured') {
+        postsContainer.className = 'posts-featured-layout';
+        postsContainer.appendChild(createPostCardMarkup(conPortada[0]));
+        if (conPortada.length > 1) {
+          const listCol = document.createElement('div');
+          listCol.className = 'posts-list';
+          conPortada.slice(1).forEach(noticia => listCol.appendChild(createPostListRowMarkup(noticia)));
+          postsContainer.appendChild(listCol);
+        }
+      } else if (diseno === 'mosaic') {
+        postsContainer.className = 'posts-mosaic-layout';
+        conPortada.forEach(noticia => postsContainer.appendChild(createPostCardMarkup(noticia)));
+      } else if (diseno === 'large-image') {
+        postsContainer.className = 'posts-large-image-layout';
+        conPortada.forEach(noticia => postsContainer.appendChild(createPostLargeImageMarkup(noticia)));
+      } else if (diseno === 'title-overlay') {
+        postsContainer.className = 'posts-title-overlay-layout';
+        conPortada.forEach(noticia => postsContainer.appendChild(createPostTitleOverlayMarkup(noticia)));
+      } else if (diseno === 'carousel-infinite') {
+        postsContainer.className = 'posts-carousel-infinite-container';
+        const wrapper = document.createElement('div');
+        wrapper.className = 'posts-carousel-infinite-wrapper';
+        const track = document.createElement('div');
+        track.className = 'posts-carousel-infinite-track';
+        conPortada.forEach(noticia => track.appendChild(createPostCarouselInfiniteMarkup(noticia)));
+        wrapper.appendChild(track);
+        postsContainer.appendChild(wrapper);
+      } else if (diseno === 'grid-2col') {
+        postsContainer.className = 'posts-grid-2col';
+        conPortada.forEach(noticia => postsContainer.appendChild(createPostCardMarkup(noticia)));
+      } else {
+        postsContainer.className = 'posts-grid';
+        conPortada.forEach(noticia => postsContainer.appendChild(createPostCardMarkup(noticia)));
+      }
+
+      sectionBlock.appendChild(postsContainer);
+      container.appendChild(sectionBlock);
+      indexC++;
+
+      const adsCategoria = obtenerTodasPublicidadesParaPosicion([
+        `banner_cat_${cat.slug}`,
+        `banner_cat_${cat.id}`,
+        `P-Cat-${indexC}`
+      ]);
+      if (adsCategoria.length > 0) {
+        const adBlock = document.createElement('div');
+        adBlock.className = 'ad-banner-category';
+        renderizarBloquePublicidad(adBlock, adsCategoria, 'ad-banner-category');
+        container.appendChild(adBlock);
+      }
+    }
+
+    initInfiniteCarousels();
+  }
+
+  // Cargar categorías y renderizarlas en paralelo (respaldo)
   async function fetchNoticiasHomeCategorias() {
     const container = document.getElementById('dynamic-home-categories');
     if (!container) return;
     container.innerHTML = '<div class="shimmer-placeholder" style="height:200px"></div>';
 
     try {
-      adsGeneradosGridCount = 0;
-      // 1. Obtener todas las categorías (aprovechando caché)
       const catRes = await fetch('/api/categorias');
       const categorias = await catRes.json();
 
-      // Filtrar categorías activas para la columna principal (izquierda) y ordenar
       const categoriasHome = categorias.filter(c => c.slug !== 'quienes-somos' && c.slug !== 'contacto' && c.posicion_home !== 'derecha');
       categoriasHome.sort((a, b) => (a.orden || 0) - (b.orden || 0) || a.id - b.id);
 
-      // 2. Cargar noticias de todas las categorías en paralelo (sin bucle secuencial bloqueante)
       const newsPromises = categoriasHome.map(async (cat) => {
         const limite = cat.limite_home || 3;
         try {
@@ -384,130 +551,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       const categoryResults = await Promise.all(newsPromises);
-
-      container.innerHTML = '';
-      let indexC = 0;
-      let filaOcupada = 0; // Acumulador de columnas ocupadas (0 a 3)
-
-      // 3. Renderizar resultados procesados
-      for (const { cat, noticias } of categoryResults) {
-        if (!noticias || noticias.length === 0) continue; // Omitir categoría si no tiene noticias
-
-        // Determinar span de columna según el diseño
-        const diseno = cat.diseno_home || 'grid';
-        let span = 3; // Ocupa las 3 columnas completas (Grid, Carousel, Mosaic, Featured, Large-image, Title-overlay, etc.)
-        if (diseno === 'list') span = 1;
-
-        // Crear contenedor de bloque de categoría
-        const sectionBlock = document.createElement('section');
-        sectionBlock.className = `category-block cat-block-span-${span}`;
-        
-        sectionBlock.innerHTML = `<h2 class="category-title" style="border-left: 4px solid var(--color-orange); padding-left: 10px; cursor: pointer; display: inline-block; transition: var(--transition-ease); hover:opacity:0.8;">${cat.nombre}</h2>`;
-        
-        const titleEl = sectionBlock.querySelector('.category-title');
-        if (titleEl) {
-          titleEl.addEventListener('click', () => {
-            window.location.hash = '#/categoria/' + cat.slug;
-          });
-        }
-
-        // Contenedor interno para los posts
-        const postsContainer = document.createElement('div');
-        
-        if (diseno === 'carousel') {
-          postsContainer.className = 'posts-carousel';
-          noticias.forEach(noticia => {
-            postsContainer.appendChild(createPostCardMarkup(noticia));
-          });
-        } else if (diseno === 'list') {
-          postsContainer.className = 'posts-list';
-          noticias.forEach(noticia => {
-            postsContainer.appendChild(createPostListRowMarkup(noticia));
-          });
-        } else if (diseno === 'featured') {
-          postsContainer.className = 'posts-featured-layout';
-          
-          // Primera nota destacada (Grande)
-          const primaryPost = noticias[0];
-          const primaryCard = createPostCardMarkup(primaryPost);
-          postsContainer.appendChild(primaryCard);
-          
-          // Lista de notas a la derecha
-          if (noticias.length > 1) {
-            const listCol = document.createElement('div');
-            listCol.className = 'posts-list';
-            noticias.slice(1).forEach(noticia => {
-              listCol.appendChild(createPostListRowMarkup(noticia));
-            });
-            postsContainer.appendChild(listCol);
-          }
-        } else if (diseno === 'mosaic') {
-          postsContainer.className = 'posts-mosaic-layout';
-          noticias.forEach(noticia => {
-            postsContainer.appendChild(createPostCardMarkup(noticia));
-          });
-        } else if (diseno === 'large-image') {
-          postsContainer.className = 'posts-large-image-layout';
-          noticias.forEach(noticia => {
-            postsContainer.appendChild(createPostLargeImageMarkup(noticia));
-          });
-        } else if (diseno === 'title-overlay') {
-          postsContainer.className = 'posts-title-overlay-layout';
-          noticias.forEach(noticia => {
-            postsContainer.appendChild(createPostTitleOverlayMarkup(noticia));
-          });
-        } else if (diseno === 'carousel-infinite') {
-          postsContainer.className = 'posts-carousel-infinite-container';
-          
-          const wrapper = document.createElement('div');
-          wrapper.className = 'posts-carousel-infinite-wrapper';
-          
-          const track = document.createElement('div');
-          track.className = 'posts-carousel-infinite-track';
-          
-          noticias.forEach(noticia => {
-            track.appendChild(createPostCarouselInfiniteMarkup(noticia));
-          });
-          
-          wrapper.appendChild(track);
-          postsContainer.appendChild(wrapper);
-        } else if (diseno === 'grid-2col') {
-          // 'grid-2col' (Grilla de 2 Columnas)
-          postsContainer.className = 'posts-grid-2col';
-          noticias.forEach(noticia => {
-            postsContainer.appendChild(createPostCardMarkup(noticia));
-          });
-        } else {
-          // 'grid' (Por defecto 3 Columnas)
-          postsContainer.className = 'posts-grid';
-          noticias.forEach(noticia => {
-            postsContainer.appendChild(createPostCardMarkup(noticia));
-          });
-        }
-
-        sectionBlock.appendChild(postsContainer);
-        container.appendChild(sectionBlock);
-
-        indexC++;
-
-        // Buscar si existe publicidad asignada específicamente a esta categoría o posición
-        const adsCategoria = obtenerTodasPublicidadesParaPosicion([
-          `banner_cat_${cat.slug}`,
-          `banner_cat_${cat.id}`,
-          `P-Cat-${indexC}`
-        ]);
-
-        if (adsCategoria.length > 0) {
-          const adBlock = document.createElement('div');
-          adBlock.className = 'ad-banner-category';
-          renderizarBloquePublicidad(adBlock, adsCategoria, 'ad-banner-category');
-          container.appendChild(adBlock);
-        }
-      }
-
-      // Inicializar carruseles infinitos después de renderizar todo el Home
-      initInfiniteCarousels();
-
+      renderHomeLeftCategories(categoryResults);
     } catch (err) {
       console.error('Error al cargar noticias de categorías dinámicas:', err);
       container.innerHTML = '<p class="text-muted">Error al cargar la portada del diario.</p>';
@@ -516,24 +560,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderGrid(container, noticias) {
     container.innerHTML = '';
-    if (noticias.length === 0) {
+    const conPortada = (noticias || []).filter(n => n && n.imagen_url);
+    if (conPortada.length === 0) {
       container.innerHTML = '<p class="text-muted">No hay noticias en esta sección.</p>';
       return;
     }
 
-    noticias.forEach(noticia => {
+    conPortada.forEach(noticia => {
       const card = document.createElement('div');
       card.className = 'post-card';
       
-      const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=400';
-      const rawImg = noticia.imagen_url || defaultImg;
-      const imagen = getOptimizedImageUrl(rawImg, 500, 75);
+      const rawImg = noticia.imagen_url;
+      const imagen = getOptimizedImageUrl(rawImg, 480, 75);
+      const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
       const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR');
-      const copete = noticia.copete || noticia.contenido.replace(/<[^>]*>/g, '').slice(0, 100) + '...';
+      const copete = noticia.resumen || noticia.copete || (noticia.contenido ? noticia.contenido.replace(/<[^>]*>/g, '').slice(0, 100) + '...' : '');
 
       card.innerHTML = `
         <div class="post-card-thumb">
-          <img src="${imagen}" alt="${noticia.titulo}" loading="lazy" decoding="async">
+          <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" loading="lazy" decoding="async">
         </div>
         <div class="post-card-body">
           <span class="post-card-category">${noticia.categoria_name}</span>
@@ -552,23 +597,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderList(container, noticias) {
     container.innerHTML = '';
-    if (noticias.length === 0) {
+    const conPortada = (noticias || []).filter(n => n && n.imagen_url);
+    if (conPortada.length === 0) {
       container.innerHTML = '<p class="text-muted">No hay novedades.</p>';
       return;
     }
 
-    noticias.forEach(noticia => {
+    conPortada.forEach(noticia => {
       const item = document.createElement('div');
       item.className = 'post-list-item';
       
-      const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=150';
-      const rawImg = noticia.imagen_url || defaultImg;
-      const imagen = getOptimizedImageUrl(rawImg, 200, 70);
+      const rawImg = noticia.imagen_url;
+      const imagen = getOptimizedImageUrl(rawImg, 480, 70);
+      const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
       const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR');
 
       item.innerHTML = `
         <div class="post-list-thumb">
-          <img src="${imagen}" alt="${noticia.titulo}" loading="lazy" decoding="async">
+          <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" loading="lazy" decoding="async">
         </div>
         <div class="post-list-content">
           <h4 class="post-list-title">${noticia.titulo}</h4>
@@ -697,24 +743,25 @@ document.addEventListener('DOMContentLoaded', () => {
     elements.gridCategoryPosts.className = 'posts-grid-category-2col'; // Forzar 2 columnas
     elements.gridCategoryPosts.innerHTML = '';
     
-    if (noticias.length === 0) {
+    const conPortada = (noticias || []).filter(n => n && n.imagen_url);
+    if (conPortada.length === 0) {
       elements.gridCategoryPosts.innerHTML = '<p class="text-muted" style="grid-column: 1/3; text-align: center; padding: 40px 0;">No hay noticias publicadas en esta categoría actualmente.</p>';
       return;
     }
 
-    noticias.forEach(noticia => {
+    conPortada.forEach(noticia => {
       const card = document.createElement('div');
       card.className = 'post-card-horizontal';
       
-      const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=400';
-      const rawImg = noticia.imagen_url || defaultImg;
-      const imagen = getOptimizedImageUrl(rawImg, 500, 75);
+      const rawImg = noticia.imagen_url;
+      const imagen = getOptimizedImageUrl(rawImg, 480, 75);
+      const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
       const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR');
-      const copete = noticia.copete || noticia.contenido.replace(/<[^>]*>/g, '').slice(0, 150) + '...';
+      const copete = noticia.resumen || noticia.copete || (noticia.contenido ? noticia.contenido.replace(/<[^>]*>/g, '').slice(0, 150) + '...' : '');
 
       card.innerHTML = `
         <div class="post-card-horizontal-thumb">
-          <img src="${imagen}" alt="${noticia.titulo}" loading="lazy" decoding="async">
+          <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" loading="lazy" decoding="async">
         </div>
         <div class="post-card-horizontal-body">
           <div>
@@ -751,9 +798,9 @@ document.addEventListener('DOMContentLoaded', () => {
         metaDesc.setAttribute('content', copete);
       }
 
-      const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=800';
-      const rawImg = noticia.imagen_url || defaultImg;
-      const imagen = getOptimizedImageUrl(rawImg, 900, 80);
+      const rawImg = noticia.imagen_url || '';
+      const imagen = getOptimizedImageUrl(rawImg, 800, 80);
+      const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
       const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
       
       const esVideoSinLinks = noticia.url_original && (
@@ -761,13 +808,13 @@ document.addEventListener('DOMContentLoaded', () => {
         /t\.me|telegram\.me|telegram\.dog|^tg:/i.test(String(noticia.url_original))
       );
       let badgeHtml = (noticia.url_original && !esVideoSinLinks)
-        ? `<span class="editorial-tag"><a href="${noticia.url_original}" target="_blank"><i class="fa-solid fa-link"></i> Fuente Original</a></span>`
+        ? `<span class="editorial-tag"><a href="${noticia.url_original}" target="_blank" rel="noopener"><i class="fa-solid fa-link"></i> Fuente Original</a></span>`
         : '';
       const tieneVideoEmbebido = noticia.contenido && String(noticia.contenido).includes('tgvn-video-stage');
-      const mainImageHtml = tieneVideoEmbebido
+      const mainImageHtml = (tieneVideoEmbebido || !imagen)
         ? ''
         : `<div class="article-main-image">
-          <img src="${imagen}" alt="${noticia.titulo}" fetchpriority="high" decoding="async">
+          <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" fetchpriority="high" decoding="async">
         </div>`;
 
       elements.articleDetailContent.innerHTML = `
@@ -949,20 +996,20 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       container.innerHTML = '';
-      seleccionadas.slice(0, 3).forEach(item => {
+      seleccionadas.filter(item => item && item.imagen_url).slice(0, 3).forEach(item => {
         const card = document.createElement('div');
         card.className = 'article-related-card';
 
-        const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=300';
-        const rawImg = item.imagen_url || defaultImg;
-        const imagen = getOptimizedImageUrl(rawImg, 300, 75);
+        const rawImg = item.imagen_url;
+        const imagen = getOptimizedImageUrl(rawImg, 480, 75);
+        const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
         const fecha = new Date(item.fecha).toLocaleDateString('es-AR');
         const badgeTexto = item.esRelacionadaTema ? 'Mismo tema' : (item.categoria_nombre || item.categoria_name || 'Noticia');
         const badgeClass = item.esRelacionadaTema ? 'article-related-badge badge-match' : 'article-related-badge';
 
         card.innerHTML = `
           <div class="article-related-thumb">
-            <img src="${imagen}" alt="${item.titulo}" loading="lazy" decoding="async">
+            <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(item.titulo)}" loading="lazy" decoding="async">
             <span class="${badgeClass}">${badgeTexto}</span>
           </div>
           <div class="article-related-body">
@@ -1137,23 +1184,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // WIDGETS AUXILIARES (CLIMA Y COTIZACIÓN)
   // ==========================================
 
-  // Clima de Villa Pehuenia
+  // Clima de Villa Pehuenia (delegado al widget adaptado en la columna derecha)
   async function setupWeather() {
-    try {
-      // Villa Pehuenia coord: lat -38.8789, lon -71.1803
-      const weatherRes = await fetch('https://api.open-meteo.com/v1/forecast?latitude=-38.8789&longitude=-71.1803&current_weather=true');
-      const data = await weatherRes.json();
-      
-      if (data && data.current_weather) {
-        const temp = Math.round(data.current_weather.temperature);
-        elements.weatherTemp.textContent = `${temp}°C`;
-        elements.weatherHum.textContent = `Viento: ${data.current_weather.windspeed} km/h`;
-      }
-    } catch (e) {
-      // Fallback clima invernal cordillerano promedio
-      elements.weatherTemp.textContent = `7°C`;
-      elements.weatherHum.textContent = `Viento: 12 km/h`;
-    }
+    if (!elements.weatherTemp || !elements.weatherHum) return;
   }
 
   // Cotizaciones Financieras
@@ -1448,15 +1481,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const card = document.createElement('div');
     card.className = 'post-card';
     
-    const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=400';
-    const rawImg = noticia.imagen_url || defaultImg;
-    const imagen = getOptimizedImageUrl(rawImg, 500, 75);
+    const rawImg = noticia.imagen_url || '';
+    const imagen = getOptimizedImageUrl(rawImg, 480, 75);
+    const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
     const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR');
-    const copete = noticia.copete || noticia.contenido.replace(/<[^>]*>/g, '').slice(0, 100) + '...';
+    const copete = noticia.resumen || noticia.copete || (noticia.contenido ? noticia.contenido.replace(/<[^>]*>/g, '').slice(0, 100) + '...' : '');
 
     card.innerHTML = `
       <div class="post-card-thumb">
-        <img src="${imagen}" alt="${noticia.titulo}" loading="lazy" decoding="async">
+        <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" loading="lazy" decoding="async">
       </div>
       <div class="post-card-body">
         <span class="post-card-category" style="color: var(--color-orange);">${noticia.categoria_nombre || noticia.categoria_name}</span>
@@ -1476,14 +1509,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const item = document.createElement('div');
     item.className = 'post-list-item';
     
-    const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=150';
-    const rawImg = noticia.imagen_url || defaultImg;
-    const imagen = getOptimizedImageUrl(rawImg, 200, 70);
+    const rawImg = noticia.imagen_url || '';
+    const imagen = getOptimizedImageUrl(rawImg, 480, 70);
+    const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
     const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR');
 
     item.innerHTML = `
       <div class="post-list-thumb">
-        <img src="${imagen}" alt="${noticia.titulo}" loading="lazy" decoding="async">
+        <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" loading="lazy" decoding="async">
       </div>
       <div class="post-list-content">
         <h4 class="post-list-title">${noticia.titulo}</h4>
@@ -1498,13 +1531,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const card = document.createElement('div');
     card.className = 'post-card-large-image';
     
-    const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=600';
-    const rawImg = noticia.imagen_url || defaultImg;
-    const imagen = getOptimizedImageUrl(rawImg, 600, 75);
+    const rawImg = noticia.imagen_url || '';
+    const imagen = getOptimizedImageUrl(rawImg, 480, 75);
+    const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
     const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR');
 
     card.innerHTML = `
-      <img src="${imagen}" alt="${noticia.titulo}" loading="lazy" decoding="async">
+      <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" loading="lazy" decoding="async">
       <div class="post-card-large-image-body">
         <span class="post-card-category" style="color: var(--color-orange);">${noticia.categoria_nombre || noticia.categoria_name}</span>
         <h3 class="post-card-large-image-title">${noticia.titulo}</h3>
@@ -1521,13 +1554,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const card = document.createElement('div');
     card.className = 'post-card-title-overlay';
     
-    const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=600';
-    const rawImg = noticia.imagen_url || defaultImg;
-    const imagen = getOptimizedImageUrl(rawImg, 600, 75);
+    const rawImg = noticia.imagen_url || '';
+    const imagen = getOptimizedImageUrl(rawImg, 480, 75);
+    const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
     const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR');
 
     card.innerHTML = `
-      <img src="${imagen}" alt="${noticia.titulo}" loading="lazy" decoding="async">
+      <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" loading="lazy" decoding="async">
       <div class="post-card-title-overlay-content">
         <span class="post-card-title-overlay-cat">${noticia.categoria_nombre || noticia.categoria_name}</span>
         <h3 class="post-card-title-overlay-title">${noticia.titulo}</h3>
@@ -1544,14 +1577,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const card = document.createElement('div');
     card.className = 'post-card-carousel-infinite';
     
-    const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=400';
-    const rawImg = noticia.imagen_url || defaultImg;
-    const imagen = getOptimizedImageUrl(rawImg, 300, 70);
+    const rawImg = noticia.imagen_url || '';
+    const imagen = getOptimizedImageUrl(rawImg, 480, 70);
+    const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
     const fecha = new Date(noticia.fecha).toLocaleDateString('es-AR');
 
     card.innerHTML = `
       <div class="post-card-carousel-infinite-thumb">
-        <img src="${imagen}" alt="${noticia.titulo}" loading="lazy" decoding="async">
+        <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(noticia.titulo)}" loading="lazy" decoding="async">
       </div>
       <div class="post-card-carousel-infinite-body">
         <div>
@@ -1593,7 +1626,8 @@ document.addEventListener('DOMContentLoaded', () => {
         
         const card = cards[0];
         const cardWidth = card.getBoundingClientRect().width;
-        const gap = 24;
+        const computedGap = parseFloat(window.getComputedStyle(track).gap);
+        const gap = Number.isFinite(computedGap) ? computedGap : (window.innerWidth <= 768 ? 16 : 24);
         const offset = currentIndex * (cardWidth + gap);
         
         track.style.transform = `translateX(-${offset}px)`;
@@ -1779,8 +1813,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Widget de Categorías Dinámicas en Barra Lateral (Consultas en Paralelo)
-  async function renderSidebarCategoriesDynamically() {
+  function renderSidebarCategoriesFromData(sidebarResults) {
     const placeholders = ['sidebar-policiales-category', 'sidebar-curiosidades-category', 'sidebar-compact-category'];
     placeholders.forEach(id => {
       const el = document.getElementById(id);
@@ -1790,9 +1823,53 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    // Remover contenedores dinámicos previos si los hubiere
     document.querySelectorAll('[id^="sidebar-dynamic-cat-"]').forEach(el => el.remove());
 
+    const iconMap = {
+      'policiales': 'fa-solid fa-building-shield',
+      'entretenimiento-y-curiosidades': 'fa-solid fa-lightbulb',
+      'mascotas': 'fa-solid fa-paw',
+      'deportes': 'fa-solid fa-volleyball',
+      'economia': 'fa-solid fa-wallet',
+      'politica': 'fa-solid fa-landmark',
+      'tecnologia': 'fa-solid fa-laptop-code',
+      'guias-de-servicios-y-reservas': 'fa-solid fa-concierge-bell',
+      'provinciales': 'fa-solid fa-map-location-dot',
+      'nacionales': 'fa-solid fa-flag',
+      'internacionales': 'fa-solid fa-globe'
+    };
+
+    let lastContainer = document.getElementById(placeholders[placeholders.length - 1]);
+    let slotIdx = 0;
+
+    for (let i = 0; i < (sidebarResults || []).length; i++) {
+      const { cat, noticias } = sidebarResults[i];
+      const conPortada = (noticias || []).filter(n => n && n.imagen_url);
+      if (conPortada.length === 0) continue;
+
+      let container;
+      if (slotIdx < placeholders.length) {
+        container = document.getElementById(placeholders[slotIdx]);
+      } else {
+        container = document.createElement('div');
+        container.className = 'sidebar-widget compact-category-widget';
+        container.id = `sidebar-dynamic-cat-${cat.id}`;
+        if (lastContainer && lastContainer.parentNode) {
+          lastContainer.parentNode.insertBefore(container, lastContainer.nextSibling);
+          lastContainer = container;
+        }
+      }
+      slotIdx++;
+
+      if (container) {
+        const iconClass = iconMap[cat.slug] || 'fa-solid fa-newspaper';
+        populateSidebarContainerWithData(cat, container, iconClass, conPortada);
+      }
+    }
+  }
+
+  // Widget de Categorías Dinámicas en Barra Lateral (Consultas en Paralelo - respaldo)
+  async function renderSidebarCategoriesDynamically() {
     try {
       const catRes = await fetch('/api/categorias');
       const categorias = await catRes.json();
@@ -1802,7 +1879,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (rightCats.length === 0) return;
 
-      // Cargar noticias de todas las categorías laterales en paralelo
       const sidebarNewsPromises = rightCats.map(async (cat) => {
         const limit = cat.limite_home || 3;
         try {
@@ -1815,52 +1891,15 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       const sidebarResults = await Promise.all(sidebarNewsPromises);
-
-      const iconMap = {
-        'policiales': 'fa-solid fa-building-shield',
-        'entretenimiento-y-curiosidades': 'fa-solid fa-lightbulb',
-        'mascotas': 'fa-solid fa-paw',
-        'deportes': 'fa-solid fa-volleyball',
-        'economia': 'fa-solid fa-wallet',
-        'politica': 'fa-solid fa-landmark',
-        'tecnologia': 'fa-solid fa-laptop-code',
-        'guias-de-servicios-y-reservas': 'fa-solid fa-concierge-bell',
-        'provinciales': 'fa-solid fa-map-location-dot',
-        'nacionales': 'fa-solid fa-flag',
-        'internacionales': 'fa-solid fa-globe'
-      };
-
-      let lastContainer = document.getElementById(placeholders[placeholders.length - 1]);
-
-      for (let i = 0; i < sidebarResults.length; i++) {
-        const { cat, noticias } = sidebarResults[i];
-        if (!noticias || noticias.length === 0) continue;
-
-        let container;
-        if (i < placeholders.length) {
-          container = document.getElementById(placeholders[i]);
-        } else {
-          container = document.createElement('div');
-          container.className = 'sidebar-widget compact-category-widget';
-          container.id = `sidebar-dynamic-cat-${cat.id}`;
-          if (lastContainer && lastContainer.parentNode) {
-            lastContainer.parentNode.insertBefore(container, lastContainer.nextSibling);
-            lastContainer = container;
-          }
-        }
-
-        if (container) {
-          const iconClass = iconMap[cat.slug] || 'fa-solid fa-newspaper';
-          populateSidebarContainerWithData(cat, container, iconClass, noticias);
-        }
-      }
+      renderSidebarCategoriesFromData(sidebarResults);
     } catch (err) {
       console.error('Error rendering sidebar categories dynamically:', err);
     }
   }
 
   function populateSidebarContainerWithData(category, container, iconClass, noticias) {
-    if (!noticias || noticias.length === 0) {
+    const conPortada = (noticias || []).filter(n => n && n.imagen_url);
+    if (conPortada.length === 0) {
       container.style.display = 'none';
       return;
     }
@@ -1881,9 +1920,8 @@ document.addEventListener('DOMContentLoaded', () => {
     `;
     
     const listContainer = container.querySelector(`.${listClass}`);
-    const defaultImg = 'https://images.unsplash.com/photo-1495020689067-958852a6565d?q=80&w=150';
     
-    noticias.forEach(n => {
+    conPortada.forEach(n => {
       let item;
       if (diseno === 'large-image') {
         item = createPostLargeImageMarkup(n);
@@ -1893,13 +1931,14 @@ document.addEventListener('DOMContentLoaded', () => {
         item = document.createElement('div');
         item.className = 'compact-post-item';
         
-        const rawImg = n.imagen_url || defaultImg;
-        const imagen = getOptimizedImageUrl(rawImg, 200, 70);
+        const rawImg = n.imagen_url;
+        const imagen = getOptimizedImageUrl(rawImg, 480, 70);
+        const rawFallback = sanitizeTextForAttr(extractRawImageUrl(rawImg));
         const fecha = new Date(n.fecha).toLocaleDateString('es-AR');
         
         item.innerHTML = `
           <div class="compact-post-thumb">
-            <img src="${imagen}" alt="${n.titulo}" loading="lazy" decoding="async">
+            <img src="${imagen}" data-raw-src="${rawFallback}" alt="${sanitizeTextForAttr(n.titulo)}" loading="lazy" decoding="async">
           </div>
           <div class="compact-post-content">
             <h4 class="compact-post-title">${n.titulo}</h4>

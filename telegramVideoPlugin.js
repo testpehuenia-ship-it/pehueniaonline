@@ -1450,11 +1450,34 @@ function obtenerCategoriaEntretenimiento(db) {
   });
 }
 
+function esUrlImagenPortadaValida(url) {
+  const u = String(url || '').trim();
+  if (!u || u.length < 8) return false;
+  if (/^(undefined|null|none|false)$/i.test(u)) return false;
+  if (u.startsWith('data:image/svg+xml') && u.length < 300) return false;
+  return u.startsWith('/uploads/') || u.startsWith('http://') || u.startsWith('https://') || u.startsWith('data:image/');
+}
+
+function normalizarTituloNoticiaTg(titulo) {
+  return normalizarSinAcentos(String(titulo || ''))
+    .replace(/\(actualizado\)/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function existeNoticiaPorOrigenOTitulo(db, postId, titulo) {
   const marker = `tg-video:${postId}`;
+  const normTarget = normalizarTituloNoticiaTg(titulo);
   return new Promise((resolve) => {
-    db.get('SELECT id FROM noticias WHERE url_original = ? OR titulo = ? LIMIT 1', [marker, titulo], (err, row) => {
-      resolve(Boolean(!err && row));
+    db.all('SELECT id, titulo, url_original FROM noticias', (err, rows) => {
+      if (err || !Array.isArray(rows)) return resolve(false);
+      const found = rows.some((r) => {
+        if (postId && r.url_original === marker) return true;
+        if (normTarget && normTarget.length >= 8 && normalizarTituloNoticiaTg(r.titulo) === normTarget) return true;
+        return false;
+      });
+      resolve(found);
     });
   });
 }
@@ -1563,6 +1586,9 @@ async function publicarNoticiaTelegram(payload, db) {
   if (!coverUrl || !coverUrl.startsWith('/uploads/')) {
     coverUrl = await generarPortadaLocal(video, newsPackage, payload);
   }
+  if (!esUrlImagenPortadaValida(coverUrl)) {
+    throw new Error('La noticia no puede publicarse porque no cuenta con una imagen de portada válida.');
+  }
 
   const localVideoSrc = await descargarVideoLocal(video, payload);
   const contenidoFinal = construirContenidoNoticiaHtml(localVideoSrc, coverUrl, newsPackage);
@@ -1649,6 +1675,14 @@ async function importarLoteTelegram(params, db) {
     }
 
     const coverUrl = await generarPortadaLocal(video, newsPackage, params);
+    if (!esUrlImagenPortadaValida(coverUrl)) {
+      rejected.push({
+        post_id: video.post_id,
+        motivo: 'Omitido por no tener imagen de portada válida.',
+        categoriaBloqueo: 'sin_portada'
+      });
+      continue;
+    }
     const localVideoSrc = await descargarVideoLocal(video, params);
     const contenidoFinal = construirContenidoNoticiaHtml(localVideoSrc, coverUrl, newsPackage);
 

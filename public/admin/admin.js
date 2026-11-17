@@ -1,6 +1,75 @@
 // Lógica del Panel de Administración Principal - Pehuenia Online
 
 document.addEventListener('DOMContentLoaded', () => {
+  // Interceptor de autenticación para todas las llamadas /api/admin/*
+  const ADMIN_TOKEN_KEY = 'ph_admin_token';
+  const nativeFetch = window.fetch.bind(window);
+  let loginResolvers = [];
+
+  function mostrarLoginAdminOverlay(msgError = '') {
+    const overlay = document.getElementById('admin-login-overlay');
+    const errEl = document.getElementById('admin-login-error');
+    const passInput = document.getElementById('admin-login-password');
+    if (overlay) {
+      overlay.style.display = 'flex';
+    }
+    if (errEl) {
+      if (msgError) {
+        errEl.textContent = msgError;
+        errEl.style.display = 'block';
+      } else {
+        errEl.style.display = 'none';
+      }
+    }
+    if (passInput) {
+      passInput.value = '';
+      setTimeout(() => passInput.focus(), 50);
+    }
+  }
+
+  window.fetch = async function(input, initOpts = {}) {
+    const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    if (urlStr.startsWith('/api/admin')) {
+      const opts = { ...initOpts, credentials: 'same-origin' };
+      const headers = new Headers(opts.headers || {});
+      const savedToken = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+      if (savedToken && !headers.has('X-Admin-Token')) {
+        headers.set('X-Admin-Token', savedToken);
+      }
+      opts.headers = headers;
+      const response = await nativeFetch(input, opts);
+      if (response.status === 401 && !urlStr.startsWith('/api/admin/login') && !urlStr.startsWith('/api/admin/cambiar-password')) {
+        sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+        mostrarLoginAdminOverlay('Tu sesión expiró o requiere autenticación. Ingresá tu contraseña.');
+      }
+      return response;
+    }
+    return nativeFetch(input, initOpts);
+  };
+
+  async function asegurarAutenticacionAdmin() {
+    try {
+      const res = await nativeFetch('/api/admin/auth-status?_t=' + Date.now(), {
+        credentials: 'same-origin',
+        headers: sessionStorage.getItem(ADMIN_TOKEN_KEY)
+          ? { 'X-Admin-Token': sessionStorage.getItem(ADMIN_TOKEN_KEY) }
+          : {}
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.authenticated) {
+          return true;
+        }
+      }
+    } catch (e) {
+      // Continuar con pantalla de bloqueo
+    }
+    mostrarLoginAdminOverlay();
+    return new Promise((resolve) => {
+      loginResolvers.push(resolve);
+    });
+  }
+
   // Estado
   let categorias = [];
   let appConfigs = {};
@@ -154,6 +223,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================
 
   async function init() {
+    setupAuthListeners();
+    await asegurarAutenticacionAdmin();
     setupEventListeners();
     await fetchCategorias();
     
@@ -633,6 +704,10 @@ document.addEventListener('DOMContentLoaded', () => {
       alert('Por favor completa el título y el desarrollo de la noticia.');
       return;
     }
+    if (!payload.imagen_url) {
+      alert('La noticia debe tener una imagen de portada válida. No se puede publicar sin portada.');
+      return;
+    }
 
     const method = id ? 'PUT' : 'POST';
     const endpoint = id ? `/api/admin/noticias/${id}` : '/api/admin/noticias';
@@ -643,13 +718,14 @@ document.addEventListener('DOMContentLoaded', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         alert(id ? 'Noticia modificada correctamente.' : 'Noticia creada correctamente.');
         cerrarModal('modal-noticia');
         fetchNoticiasList();
       } else {
-        alert('Error al guardar la noticia.');
+        alert(data.error || 'Error al guardar la noticia.');
       }
     } catch (err) {
       console.error(err);
@@ -1985,6 +2061,124 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (el.btnTgImportarLote) {
       el.btnTgImportarLote.addEventListener('click', importarLoteDesdeTelegram);
+    }
+  }
+
+  function setupAuthListeners() {
+    const loginForm = document.getElementById('form-admin-login');
+    const loginErr = document.getElementById('admin-login-error');
+    const loginOverlay = document.getElementById('admin-login-overlay');
+    const loginPass = document.getElementById('admin-login-password');
+    const toggleLoginBtn = document.getElementById('btn-toggle-login-pass');
+    const menuPassword = document.getElementById('menu-password');
+    const quickPassword = document.getElementById('btn-quick-password');
+    const menuLogout = document.getElementById('menu-logout');
+    const passForm = document.getElementById('form-cambiar-password');
+    const passMsg = document.getElementById('pass-change-msg');
+
+    if (toggleLoginBtn && loginPass) {
+      toggleLoginBtn.addEventListener('click', () => {
+        loginPass.type = loginPass.type === 'password' ? 'text' : 'password';
+      });
+    }
+
+    if (loginForm) {
+      loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (loginErr) loginErr.style.display = 'none';
+        const btn = document.getElementById('btn-admin-login-submit');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await nativeFetch('/api/admin/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: loginPass ? loginPass.value : '' })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || 'Contraseña incorrecta.');
+          }
+          if (data.token) {
+            sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+          }
+          if (loginOverlay) loginOverlay.style.display = 'none';
+          const waiters = loginResolvers.splice(0, loginResolvers.length);
+          waiters.forEach((fn) => fn(true));
+        } catch (err) {
+          if (loginErr) {
+            loginErr.textContent = err.message || 'Error al iniciar sesión.';
+            loginErr.style.display = 'block';
+          }
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
+    }
+
+    const abrirModalPassword = (e) => {
+      if (e) e.preventDefault();
+      if (passForm) passForm.reset();
+      if (passMsg) passMsg.style.display = 'none';
+      abrirModal('modal-cambiar-password');
+    };
+    if (menuPassword) menuPassword.addEventListener('click', abrirModalPassword);
+    if (quickPassword) quickPassword.addEventListener('click', abrirModalPassword);
+
+    if (passForm) {
+      passForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const actual = document.getElementById('pass-actual').value;
+        const nueva = document.getElementById('pass-nueva').value;
+        const confirmar = document.getElementById('pass-confirmar').value;
+
+        const mostrarPassMsg = (ok, texto) => {
+          if (!passMsg) return;
+          passMsg.style.display = 'block';
+          passMsg.style.background = ok ? '#f0fdf4' : '#fef2f2';
+          passMsg.style.color = ok ? '#166534' : '#b91c1c';
+          passMsg.style.border = ok ? '1px solid #bbf7d0' : '1px solid #fecaca';
+          passMsg.textContent = texto;
+        };
+
+        if (nueva !== confirmar) {
+          mostrarPassMsg(false, 'Las nuevas contraseñas no coinciden.');
+          return;
+        }
+        if (nueva.length < 6) {
+          mostrarPassMsg(false, 'La nueva contraseña debe tener al menos 6 caracteres.');
+          return;
+        }
+
+        try {
+          const res = await fetch('/api/admin/cambiar-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ currentPassword: actual, newPassword: nueva })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            mostrarPassMsg(false, data.error || 'No se pudo cambiar la contraseña.');
+            return;
+          }
+          if (data.token) sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+          mostrarPassMsg(true, data.message || 'Contraseña actualizada correctamente.');
+          setTimeout(() => cerrarModal('modal-cambiar-password'), 900);
+        } catch (err) {
+          mostrarPassMsg(false, 'Error de conexión.');
+        }
+      });
+    }
+
+    if (menuLogout) {
+      menuLogout.addEventListener('click', async (e) => {
+        e.preventDefault();
+        try {
+          await fetch('/api/admin/logout', { method: 'POST' });
+        } catch (err) {}
+        sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+        mostrarLoginAdminOverlay();
+      });
     }
   }
 

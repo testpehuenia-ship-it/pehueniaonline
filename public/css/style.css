@@ -2750,5 +2750,378 @@ body.dark-theme .tgvn-reader-cta {
   color: #f8fafc;
 }
 
+/* ==========================================
+   15. WIDGET DE CLIMA (WORDPRESS PLUGIN ADAPTADO)
+   ========================================== */
+.cvp-weather-sidebar-card {
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.cvp-weather-frame {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 600px;
+  min-height: 600px;
+  max-height: 600px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+  border-radius: 18px;
+}
+
+/* ==========================================
+   16. BANNER Y MODAL DE CONSENTIMIENTO COOKIES / GDPR
+   ========================================== */
+.cookie-banner {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  z-index: 3000;
+  max-width: 1020px;
+  margin: 0 auto;
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-left: 4px solid var(--color-primary);
+  border-radius: var(--border-radius-lg);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18);
+  padding: 16px 20px;
+}
+
+.cookie-banner-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.cookie-banner-text {
+  flex: 1 1 320px;
+}
+
+.cookie-banner-text strong {
+  display: block;
+  font-size: 0.92rem;
+  margin-bottom: 4px;
+}
+
+.cookie-banner-text p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.cookie-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.cookie-btn {
+  border-radius: var(--border-radius-md);
+  padding: 9px 14px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 38px;
+  transition: transform 0.15s ease-out, background-color 0.2s ease;
+  font-family: var(--font-sans);
+}
+
+.cookie-btn:active {
+  transform: scale(0.97);
+}
+
+.cookie-btn-primary {
+  background-color: var(--color-primary);
+  color: #ffffff;
+  border: none;
+}
+
+.cookie-btn-primary:hover {
+  background-color: var(--color-primary-hover);
+}
+
+.cookie-btn-secondary {
+  background-color: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+
+.cookie-btn-link {
+  background: transparent;
+  border: none;
+  color: var(--color-primary);
+  text-decoration: underline;
+  padding: 8px 6px;
+}
+
+.gdpr-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3500;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.gdpr-modal-overlay.active {
+  display: flex;
+}
+
+.gdpr-modal-box {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius-lg);
+  max-width: 540px;
+  width: 100%;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.28);
+}
+
+.gdpr-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.gdpr-modal-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.gdpr-modal-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+
+.gdpr-modal-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.gdpr-modal-body h4 {
+  margin: 14px 0 6px 0;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+}
+
+.gdpr-modal-footer {
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* ==========================================
+   17. REFUERZO INTEGRAL RESPONSIVO MÓVIL & ESTABILIDAD DE IMÁGENES
+   ========================================== */
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.home-left-categories > *,
+.home-right-sidebar > *,
+.post-card,
+.post-list-item,
+.article-detail,
+.category-layout,
+.sidebar-widget {
+  min-width: 0;
+}
+
+.post-card-title,
+.hero-title,
+.article-title,
+.post-card-horizontal-title,
+.compact-post-title {
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+@media (max-width: 992px) {
+  .cvp-weather-frame {
+    max-width: 340px;
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 768px) {
+  .main-content {
+    padding: 16px 12px;
+  }
+  .header-container {
+    gap: 10px;
+    padding: 12px;
+  }
+  .logo-sub {
+    font-size: 0.56rem;
+    letter-spacing: 0.14em;
+  }
+  .nav-container {
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .nav-search {
+    min-width: 0;
+  }
+  .nav-search input {
+    width: 96px;
+  }
+  .nav-search input:focus {
+    width: 124px;
+  }
+  .hero-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    gap: 12px;
+  }
+  .hero-item {
+    min-height: 205px;
+    height: 210px;
+  }
+  .hero-item.large {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    min-height: 250px;
+    height: 260px;
+  }
+  .hero-overlay {
+    padding: 16px;
+  }
+  .hero-large-shimmer,
+  .hero-medium-shimmer,
+  .hero-small-shimmer-1,
+  .hero-small-shimmer-2 {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    min-height: 170px;
+    height: 180px;
+  }
+  .posts-carousel {
+    gap: 12px;
+    padding: 8px 2px;
+  }
+  .posts-carousel .post-card {
+    min-width: 78vw;
+    max-width: 82vw;
+    flex: 0 0 78vw;
+  }
+  .posts-carousel-infinite-track {
+    gap: 16px;
+  }
+  .post-card-carousel-infinite {
+    flex: 0 0 100%;
+    width: 100%;
+    height: auto;
+    min-height: 118px;
+  }
+  .article-detail {
+    padding: 18px 14px;
+  }
+  .article-header {
+    text-align: left;
+  }
+  .article-meta-top,
+  .article-meta-bottom {
+    justify-content: flex-start;
+  }
+  .article-title {
+    font-size: 1.45rem;
+    line-height: 1.25;
+  }
+  .article-main-image {
+    margin-bottom: 20px;
+    max-height: 360px;
+  }
+  .article-main-image img {
+    max-height: 360px;
+  }
+  .article-body {
+    font-size: 0.96rem;
+    line-height: 1.65;
+    text-align: left;
+    overflow-wrap: break-word;
+  }
+  .article-body img,
+  .article-body video,
+  .article-body iframe,
+  .article-body table,
+  .tgvn-video-stage video {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .feed-url-input-container {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+  .feed-url-input-container input,
+  .feed-url-input-container button {
+    width: 100% !important;
+    justify-content: center;
+  }
+  .ad-banner-1200x200,
+  .ad-banner-1200x100 {
+    padding: 0 12px;
+  }
+  .cookie-banner {
+    bottom: 10px;
+    left: 10px;
+    right: 10px;
+    padding: 14px;
+  }
+  .cookie-banner-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 480px) {
+  .post-card-thumb {
+    height: 190px;
+  }
+  .post-card-horizontal-thumb {
+    height: 195px;
+  }
+  .cookie-banner-actions {
+    justify-content: stretch;
+  }
+  .cookie-btn-primary,
+  .cookie-btn-secondary {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+}
+
 
 

@@ -56,15 +56,6 @@
       </div>
       
       <div class="header-right">
-        <!-- Widget del Clima -->
-        <div class="weather-widget" id="weather-widget">
-          <i class="fa-solid fa-cloud-sun weather-icon"></i>
-          <div class="weather-info">
-            <span class="weather-temp" id="weather-temp">--°C</span>
-            <span class="weather-hum" id="weather-hum">Humedad: --%</span>
-          </div>
-        </div>
-        
         <!-- Selector de Tema (Claro/Oscuro) -->
         <button class="theme-toggle" id="theme-toggle" aria-label="Cambiar tema">
           <i class="fa-regular fa-moon"></i>
@@ -163,12 +154,15 @@
           <!-- Publicidad Lateral: Debajo de Policiales -->
           <div id="ad-sidebar-policiales" class="ad-banner-300x300" style="display:none;"></div>
 
-          <!-- Widget: Clima Semanal -->
-          <div class="sidebar-widget weather-weekly-widget">
-            <h3 class="widget-title"><i class="fa-solid fa-calendar-days"></i> Clima Semanal</h3>
-            <div id="weather-weekly-container">
-              <!-- Cargado dinámicamente -->
-            </div>
+          <!-- Widget: Clima Villa Pehuenia (Adaptado del Plugin WordPress) -->
+          <div class="sidebar-widget cvp-weather-sidebar-card">
+            <iframe
+              class="cvp-weather-frame"
+              src="/widgets/widget-clima.html?ver=1.0.0"
+              title="Pronóstico del tiempo en Villa Pehuenia"
+              width="300"
+              height="600"
+              loading="lazy"></iframe>
           </div>
 
           <!-- Publicidad Lateral: Debajo de Clima -->
@@ -289,6 +283,7 @@
             <li><a href="#" data-category="guias-de-servicios-y-reservas">Turismo y Reservas</a></li>
             <li><a href="#" data-category="quienes-somos">Quiénes Somos</a></li>
             <li><a href="#" data-category="contacto">Contacto</a></li>
+            <li><a href="#" id="footer-privacy-link">Privacidad y Cookies (GDPR)</a></li>
           </ul>
         </div>
       </div>
@@ -317,7 +312,45 @@
     </div>
   </div>
 
+  <!-- Banner de Consentimiento de Cookies / GDPR -->
+  <div id="cookie-consent-banner" class="cookie-banner" role="dialog" aria-live="polite" aria-label="Preferencias de cookies y privacidad" style="display:none;">
+    <div class="cookie-banner-content">
+      <div class="cookie-banner-text">
+        <strong><i class="fa-solid fa-cookie-bite"></i> Cookies y Privacidad (GDPR)</strong>
+        <p>Usamos cookies esenciales para guardar tu preferencia de tema y mejorar tu experiencia en Pehuenia Online. Podés aceptar todas o usar solo las esenciales.</p>
+      </div>
+      <div class="cookie-banner-actions">
+        <button type="button" class="cookie-btn cookie-btn-link" id="btn-cookie-policy">Política de Privacidad / GDPR</button>
+        <button type="button" class="cookie-btn cookie-btn-secondary" id="btn-cookie-essential">Solo esenciales</button>
+        <button type="button" class="cookie-btn cookie-btn-primary" id="btn-cookie-accept">Aceptar todas</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Política de Privacidad y Cookies (GDPR) -->
+  <div class="gdpr-modal-overlay" id="gdpr-privacy-modal" role="dialog" aria-modal="true" aria-labelledby="gdpr-modal-title">
+    <div class="gdpr-modal-box">
+      <div class="gdpr-modal-header">
+        <h3 id="gdpr-modal-title"><i class="fa-solid fa-shield-halved"></i> Política de Privacidad y Cookies (GDPR)</h3>
+        <button type="button" class="gdpr-modal-close" id="btn-gdpr-close" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="gdpr-modal-body">
+        <p>En <strong>Pehuenia Online</strong> respetamos tu privacidad y cumplimos con las buenas prácticas de protección de datos personales (GDPR).</p>
+        <h4>1. Cookies y almacenamiento local esenciales</h4>
+        <p>Guardamos en tu navegador únicamente preferencias técnicas necesarias (modo claro/oscuro, elección de cookies y caché local temporal del pronóstico del clima en Villa Pehuenia vía Open-Meteo).</p>
+        <h4>2. Medición y analítica opcional</h4>
+        <p>Las métricas anónimas de lectura o analítica solo se activan si elegís <em>Aceptar todas</em>. Podés optar en cualquier momento por <em>Solo esenciales</em>.</p>
+        <h4>3. Datos de contacto</h4>
+        <p>La información enviada en formularios de contacto o newsletter se utiliza exclusivamente para responder consultas editoriales o enviar novedades del diario.</p>
+      </div>
+      <div class="gdpr-modal-footer">
+        <button type="button" class="cookie-btn cookie-btn-secondary" id="btn-gdpr-essential">Solo esenciales</button>
+        <button type="button" class="cookie-btn cookie-btn-primary" id="btn-gdpr-accept">Aceptar todas</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Scripts JS -->
-  <script src="js/main.js"></script>
+  <script src="js/main.js?v=3.0"></script>
 </body>
 </html>

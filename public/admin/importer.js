@@ -1,6 +1,111 @@
 // Lógica del Content Importer (WPeMatico-style) - Pehuenia Online
 
 document.addEventListener('DOMContentLoaded', () => {
+  const ADMIN_TOKEN_KEY = 'ph_admin_token';
+  const nativeFetch = window.fetch.bind(window);
+  let loginResolvers = [];
+
+  function mostrarLoginImporterOverlay(msgError = '') {
+    const overlay = document.getElementById('admin-login-overlay');
+    const errEl = document.getElementById('admin-login-error');
+    const passInput = document.getElementById('admin-login-password');
+    if (overlay) overlay.style.display = 'flex';
+    if (errEl) {
+      if (msgError) {
+        errEl.textContent = msgError;
+        errEl.style.display = 'block';
+      } else {
+        errEl.style.display = 'none';
+      }
+    }
+    if (passInput) {
+      passInput.value = '';
+      setTimeout(() => passInput.focus(), 50);
+    }
+  }
+
+  window.fetch = async function(input, initOpts = {}) {
+    const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    if (urlStr.startsWith('/api/admin')) {
+      const opts = { ...initOpts, credentials: 'same-origin' };
+      const headers = new Headers(opts.headers || {});
+      const savedToken = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+      if (savedToken && !headers.has('X-Admin-Token')) {
+        headers.set('X-Admin-Token', savedToken);
+      }
+      opts.headers = headers;
+      const response = await nativeFetch(input, opts);
+      if (response.status === 401 && !urlStr.startsWith('/api/admin/login')) {
+        sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+        mostrarLoginImporterOverlay('Sesión requerida. Ingresá tu contraseña de administrador.');
+      }
+      return response;
+    }
+    return nativeFetch(input, initOpts);
+  };
+
+  async function asegurarAuthImporter() {
+    try {
+      const res = await nativeFetch('/api/admin/auth-status?_t=' + Date.now(), {
+        credentials: 'same-origin',
+        headers: sessionStorage.getItem(ADMIN_TOKEN_KEY)
+          ? { 'X-Admin-Token': sessionStorage.getItem(ADMIN_TOKEN_KEY) }
+          : {}
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.authenticated) return true;
+      }
+    } catch (e) {}
+    mostrarLoginImporterOverlay();
+    return new Promise((resolve) => loginResolvers.push(resolve));
+  }
+
+  function setupAuthImporter() {
+    const loginForm = document.getElementById('form-admin-login');
+    const loginErr = document.getElementById('admin-login-error');
+    const loginOverlay = document.getElementById('admin-login-overlay');
+    const loginPass = document.getElementById('admin-login-password');
+    const menuLogout = document.getElementById('menu-logout');
+
+    if (loginForm) {
+      loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (loginErr) loginErr.style.display = 'none';
+        try {
+          const res = await nativeFetch('/api/admin/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: loginPass ? loginPass.value : '' })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Contraseña incorrecta.');
+          if (data.token) sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+          if (loginOverlay) loginOverlay.style.display = 'none';
+          const waiters = loginResolvers.splice(0, loginResolvers.length);
+          waiters.forEach((fn) => fn(true));
+        } catch (err) {
+          if (loginErr) {
+            loginErr.textContent = err.message;
+            loginErr.style.display = 'block';
+          }
+        }
+      });
+    }
+
+    if (menuLogout) {
+      menuLogout.addEventListener('click', async (e) => {
+        e.preventDefault();
+        try {
+          await fetch('/api/admin/logout', { method: 'POST' });
+        } catch (err) {}
+        sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+        mostrarLoginImporterOverlay();
+      });
+    }
+  }
+
   // Estado
   let categorias = [];
 
@@ -30,6 +135,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================
 
   async function init() {
+    setupAuthImporter();
+    await asegurarAuthImporter();
     setupEventListeners();
     await fetchCategorias();
     fetchCampanasList();
