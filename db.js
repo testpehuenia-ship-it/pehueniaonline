@@ -34,7 +34,8 @@ if (process.env.TURSO_DATABASE_URL) {
       }
       if (!params) params = [];
 
-      this._enqueue(() => this.client.execute({ sql, args: params }))
+      // Lecturas en paralelo directo contra Turso sin serializar detrás de otras queries
+      this.client.execute({ sql, args: params })
         .then(result => {
           const rows = result.rows.map(r => {
             const obj = {};
@@ -57,7 +58,7 @@ if (process.env.TURSO_DATABASE_URL) {
       }
       if (!params) params = [];
 
-      this._enqueue(() => this.client.execute({ sql, args: params }))
+      this.client.execute({ sql, args: params })
         .then(result => {
           if (result.rows.length === 0) {
             if (callback) callback(null, undefined);
@@ -160,7 +161,9 @@ if (process.env.TURSO_DATABASE_URL) {
   });
 }
 
-// Inicializar tablas (se ejecuta de igual manera tanto en local como en Turso)
+// Inicializar tablas (en producción serverless con Turso ya inicializado se omite para acelerar cold starts)
+const shouldInitSchema = !(process.env.TURSO_DATABASE_URL && process.env.VERCEL && !process.env.RUN_DB_INIT);
+if (shouldInitSchema) {
 db.serialize(() => {
   // 1. Tabla de Categorías (con soporte para diseños personalizados en el home)
   db.run(`
@@ -434,5 +437,6 @@ db.serialize(() => {
     }
   });
 });
+}
 
 module.exports = db;

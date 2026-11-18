@@ -60,15 +60,18 @@ app.use(
 // Almacén de tareas cron activas para poder cancelarlas/reiniciarlas
 const cronTasks = {};
 
-// Caché en memoria para configuraciones, publicidades y bundle del Home
+// Caché en memoria para configuraciones, publicidades, miniaturas Telegram y bundle del Home
 let cachedCategoriasConfig = null;
 let cachedCategoriasConfigTime = 0;
 let cachedPublicidadesConfig = null;
 let cachedPublicidadesConfigTime = 0;
 let cachedHomeBundle = null;
 let cachedHomeBundleTime = 0;
-const CACHE_TTL_MS = 60000;
-const HOME_BUNDLE_TTL_MS = 30000;
+const warmedImageUrls = new Set();
+const tgThumbCache = new Map();
+const CACHE_TTL_MS = 300000;
+const HOME_BUNDLE_TTL_MS = 120000;
+const TG_THUMB_CACHE_TTL_MS = 1800000;
 
 function invalidarCachePublico() {
   cachedHomeBundle = null;
@@ -320,19 +323,98 @@ function resolverUrlAbsoluta(urlRelativa, urlPagina) {
   }
 }
 
-// Helper para optimizar y reducir el peso de imágenes externas usando wsrv.nl (CDN gratuito de compresión y WebP)
-function optimizarUrlImagen(url) {
+// Helper para extraer URL original si ya viene envuelta en wsrv.nl
+function extraerUrlOriginalImagen(url) {
   if (!url) return '';
-  if (url.startsWith('/uploads/') || url.includes('wsrv.nl')) {
-    return url;
-  }
-  if (url.includes('vidanimal.org.ar')) {
-    return url;
-  }
-  if (url.startsWith('http://') || url.startsWith('https://')) {
-    return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=800&output=webp&q=75&il`;
+  if (url.includes('wsrv.nl')) {
+    try {
+      const parsed = new URL(url);
+      const orig = parsed.searchParams.get('url');
+      if (orig) return orig;
+    } catch (e) {
+      return url;
+    }
   }
   return url;
+}
+
+// Helper canónico único para imágenes externas vía wsrv.nl (unifica w=480 q=72 y w=800 q=75 para evitar cache misses)
+function construirUrlWsrvCanonica(rawUrl, width = 480) {
+  if (!rawUrl) return '';
+  if (
+    rawUrl.startsWith('/uploads/') ||
+    rawUrl.startsWith('/api/tg-thumb') ||
+    rawUrl.startsWith('data:') ||
+    rawUrl.includes('vidanimal.org.ar')
+  ) {
+    return rawUrl;
+  }
+  const orig = extraerUrlOriginalImagen(rawUrl);
+  if (orig.startsWith('http://') || orig.startsWith('https://')) {
+    const canonicalW = width >= 650 ? 800 : 480;
+    const q = canonicalW >= 800 ? 75 : 72;
+    return `https://wsrv.nl/?url=${encodeURIComponent(orig)}&w=${canonicalW}&output=webp&q=${q}&il`;
+  }
+  return rawUrl;
+}
+
+// Reescribe miniaturas efímeras de Telegram hacia proxy auto-renovable y normaliza URLs de salida
+function normalizarImagenSalida(imagenUrl, urlOriginal, width = 480) {
+  const url = String(imagenUrl || '').trim();
+  if (!url) return '';
+  const canonicalW = width >= 650 ? 800 : 480;
+  if (url.includes('telesco.pe')) {
+    const tgMatch = String(urlOriginal || '').match(/^tg-video:([A-Za-z0-9_]+\/\d+)/i);
+    if (tgMatch) {
+      return `/api/tg-thumb?post=${encodeURIComponent(tgMatch[1])}&w=${canonicalW}`;
+    }
+  }
+  return construirUrlWsrvCanonica(url, canonicalW);
+}
+
+// Pre-calienta caché CDN de wsrv.nl en segundo plano con concurrencia controlada sin bloquear la respuesta HTTP
+function precalentarImagenesWsrv(urls = []) {
+  const pendientes = [];
+  for (const u of urls) {
+    if (!u || typeof u !== 'string' || !u.startsWith('https://wsrv.nl/')) continue;
+    if (warmedImageUrls.has(u)) continue;
+    pendientes.push(u);
+  }
+  if (pendientes.length === 0) return;
+
+  if (warmedImageUrls.size > 600) {
+    warmedImageUrls.clear();
+  }
+  pendientes.forEach((u) => warmedImageUrls.add(u));
+
+  (async () => {
+    const batchSize = 6;
+    for (let i = 0; i < pendientes.length; i += batchSize) {
+      const batch = pendientes.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map((wsrvUrl) =>
+          fetch(wsrvUrl, {
+            method: 'GET',
+            headers: { Accept: 'image/webp,image/*,*/*;q=0.8' },
+            signal: AbortSignal.timeout(5000)
+          }).catch(() => {})
+        )
+      );
+    }
+  })().catch(() => {});
+}
+
+// Limpia fragmentos de resumen para tarjetas sin enviar todo el cuerpo HTML completo
+function limpiarTextoResumen(copete, rawSnippet, maxLen = 140) {
+  const src = copete && String(copete).trim()
+    ? String(copete).trim()
+    : String(rawSnippet || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return src.length > maxLen ? `${src.slice(0, maxLen)}...` : src;
+}
+
+// Helper para optimizar y reducir el peso de imágenes externas al almacenar/servir
+function optimizarUrlImagen(url) {
+  return construirUrlWsrvCanonica(url, 800);
 }
 
 // Validar que exista una URL de imagen de portada real y válida
@@ -1186,8 +1268,10 @@ function inicializarCronCampanas() {
   });
 }
 
-// Inicializar el cron al levantar el servidor
-inicializarCronCampanas();
+// Inicializar el cron al levantar el servidor (en Vercel serverless lo ejecuta /api/cron)
+if (!process.env.VERCEL) {
+  inicializarCronCampanas();
+}
 
 // Endpoint de Vercel Cron para importación programada de campañas
 app.get('/api/cron', async (req, res) => {
@@ -1389,10 +1473,19 @@ app.get('/api/categorias', (req, res) => {
 // Obtener todas las noticias (publicadas, con portada válida y sin repetidas)
 app.get('/api/noticias', (req, res) => {
   const { categoria } = req.query;
+  const searchQuery = String(req.query.q || '').trim();
+  const includeFull = req.query.full === '1';
   const limiteNum = Math.min(100, Math.max(1, parseInt(req.query.limite, 10) || 10));
   const offsetNum = Math.max(0, parseInt(req.query.offset, 10) || 0);
+  const selectCols = includeFull
+    ? 'n.*, c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug'
+    : `n.id, n.titulo, n.copete,
+       SUBSTR(COALESCE(NULLIF(TRIM(n.copete), ''), n.contenido), 1, 360) as resumen_raw,
+       n.autor, n.fecha, n.categoria_id, n.imagen_url, n.visitas, n.url_original,
+       c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug`;
+
   let query = `
-    SELECT n.*, c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug
+    SELECT ${selectCols}
     FROM noticias n
     JOIN categorias c ON n.categoria_id = c.id
     WHERE n.estado = 'publicado' AND TRIM(IFNULL(n.imagen_url, '')) != ''
@@ -1402,6 +1495,12 @@ app.get('/api/noticias', (req, res) => {
   if (categoria) {
     query += ' AND c.slug = ?';
     params.push(String(categoria));
+  }
+
+  if (searchQuery) {
+    const likePattern = `%${searchQuery}%`;
+    query += " AND (n.titulo LIKE ? OR IFNULL(n.copete, '') LIKE ? OR n.contenido LIKE ?)";
+    params.push(likePattern, likePattern, likePattern);
   }
 
   query += ' ORDER BY n.fecha DESC, n.id DESC LIMIT ? OFFSET ?';
@@ -1416,39 +1515,64 @@ app.get('/api/noticias', (req, res) => {
       const key = normalizarTituloNoticia(r.titulo);
       if (key && seenTitles.has(key)) continue;
       if (key) seenTitles.add(key);
-      cleanRows.push(r);
+
+      const normalizedImg = normalizarImagenSalida(r.imagen_url, r.url_original, 480);
+      if (includeFull) {
+        cleanRows.push({ ...r, imagen_url: normalizedImg });
+      } else {
+        cleanRows.push({
+          id: r.id,
+          titulo: r.titulo,
+          copete: r.copete || '',
+          resumen: limpiarTextoResumen(r.copete, r.resumen_raw, 140),
+          autor: r.autor,
+          fecha: r.fecha,
+          categoria_id: r.categoria_id,
+          categoria_nombre: r.categoria_nombre,
+          categoria_name: r.categoria_name,
+          categoria_slug: r.categoria_slug,
+          imagen_url: normalizedImg,
+          visitas: r.visitas || 0,
+          url_original: r.url_original || ''
+        });
+      }
     }
     res.json(cleanRows);
   });
 });
 
-// Endpoint unificado ultra-rápido para carga inicial de portada (Home) en 1 sola petición
+// Endpoint unificado ultra-rápido para carga inicial de portada (Home) en 1 sola petición (~22 KB)
 async function construirHomeBundle() {
   const now = Date.now();
   if (cachedHomeBundle && now - cachedHomeBundleTime < HOME_BUNDLE_TTL_MS) {
     return cachedHomeBundle;
   }
 
-  const [categoriasRaw, cloudConfigWrapper, noticiasRaw, pubRows, reproductoresRaw] = await Promise.all([
+  const [categoriasRaw, noticiasRaw, reproductoresRaw] = await Promise.all([
     new Promise((res, rej) => db.all('SELECT * FROM categorias', (err, rows) => (err ? rej(err) : res(rows || [])))),
-    getCategoriasConfigFromCloud(),
     new Promise((res, rej) =>
       db.all(
-        `SELECT n.id, n.titulo, n.copete, n.contenido, n.autor, n.fecha, n.categoria_id,
-                n.imagen_url, n.visitas, n.url_original,
+        `SELECT n.id, n.titulo, n.copete,
+                SUBSTR(COALESCE(NULLIF(TRIM(n.copete), ''), n.contenido), 1, 360) as resumen_raw,
+                n.autor, n.fecha, n.categoria_id, n.imagen_url, n.visitas, n.url_original,
                 c.nombre as categoria_nombre, c.nombre as categoria_name, c.slug as categoria_slug
          FROM noticias n
          JOIN categorias c ON n.categoria_id = c.id
          WHERE n.estado = 'publicado' AND TRIM(IFNULL(n.imagen_url, '')) != ''
          ORDER BY n.fecha DESC, n.id DESC
-         LIMIT 250`,
+         LIMIT 160`,
         (err, rows) => (err ? rej(err) : res(rows || []))
       )
     ),
-    new Promise((res, rej) => db.all('SELECT * FROM publicidades WHERE activo = 1', (err, rows) => (err ? rej(err) : res(rows || [])))),
     new Promise((res, rej) => db.all('SELECT * FROM reproductores WHERE activo = 1', (err, rows) => (err ? rej(err) : res(rows || []))))
   ]);
 
+  // Refrescar config de categorías en la nube en segundo plano sin bloquear el TTFB del Home
+  if (!cachedCategoriasConfig || (now - cachedCategoriasConfigTime >= CACHE_TTL_MS)) {
+    getCategoriasConfigFromCloud().catch(() => {});
+  }
+
+  const cloudConfigWrapper = cachedCategoriasConfig || { format: 'new', data: {} };
   const isOldFormat = cloudConfigWrapper.format === 'old';
   const cloudData = cloudConfigWrapper.data || {};
   const categorias = categoriasRaw.map((row) => {
@@ -1463,7 +1587,7 @@ async function construirHomeBundle() {
     };
   });
 
-  // Filtrar noticias con portada válida, deduplicar por título y reducir payload quitando el cuerpo HTML completo
+  // Filtrar noticias con portada válida, deduplicar por título y normalizar URLs canónicas de imagen
   const seenTitles = new Set();
   const noticiasCards = [];
   for (const n of noticiasRaw) {
@@ -1472,10 +1596,8 @@ async function construirHomeBundle() {
     if (normTitle && seenTitles.has(normTitle)) continue;
     if (normTitle) seenTitles.add(normTitle);
 
-    const resumenRaw = n.copete && String(n.copete).trim()
-      ? String(n.copete).trim()
-      : String(n.contenido || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-    const resumen = resumenRaw.length > 140 ? `${resumenRaw.slice(0, 140)}...` : resumenRaw;
+    const resumen = limpiarTextoResumen(n.copete, n.resumen_raw, 140);
+    const canonicalImg480 = normalizarImagenSalida(n.imagen_url, n.url_original, 480);
 
     noticiasCards.push({
       id: n.id,
@@ -1488,7 +1610,7 @@ async function construirHomeBundle() {
       categoria_nombre: n.categoria_nombre,
       categoria_name: n.categoria_name,
       categoria_slug: n.categoria_slug,
-      imagen_url: n.imagen_url,
+      imagen_url: canonicalImg480,
       visitas: n.visitas || 0,
       url_original: n.url_original || ''
     });
@@ -1516,21 +1638,27 @@ async function construirHomeBundle() {
     if (items.length > 0) homeRight.push({ cat, noticias: items });
   }
 
-  let publicidadesActivas = [];
-  try {
-    const cloudAds = await getPublicidadesFromCloud(pubRows);
-    publicidadesActivas = (cloudAds || []).filter((r) => r.activo === 1);
-  } catch (e) {
-    publicidadesActivas = pubRows;
-  }
+  const hero = noticiasCards.slice(0, 3).map((item, idx) =>
+    idx === 0
+      ? { ...item, imagen_url: normalizarImagenSalida(item.imagen_url, item.url_original, 800) }
+      : item
+  );
+
+  // Pre-calentar en segundo plano las imágenes visibles de portada en wsrv.nl
+  const urlsToWarm = [];
+  hero.forEach((n, idx) => {
+    urlsToWarm.push(idx === 0 ? construirUrlWsrvCanonica(n.imagen_url, 800) : construirUrlWsrvCanonica(n.imagen_url, 480));
+  });
+  homeLeft.forEach((sec) => sec.noticias.forEach((n) => urlsToWarm.push(construirUrlWsrvCanonica(n.imagen_url, 480))));
+  homeRight.forEach((sec) => sec.noticias.forEach((n) => urlsToWarm.push(construirUrlWsrvCanonica(n.imagen_url, 480))));
+  precalentarImagenesWsrv(urlsToWarm);
 
   cachedHomeBundle = {
     categorias,
     ticker: noticiasCards.slice(0, 8).map((n) => ({ id: n.id, titulo: n.titulo })),
-    hero: noticiasCards.slice(0, 3),
+    hero,
     homeLeft,
     homeRight,
-    publicidades: publicidadesActivas,
     reproductores: reproductoresRaw
   };
   cachedHomeBundleTime = now;
@@ -1574,7 +1702,8 @@ app.get('/api/noticias/:id', async (req, res) => {
       }
 
       db.run('UPDATE noticias SET visitas = visitas + 1 WHERE id = ?', [id]);
-      res.json(row);
+      const normalizedImg = normalizarImagenSalida(row.imagen_url, row.url_original, 800);
+      res.json({ ...row, imagen_url: normalizedImg });
     }
   );
 });
@@ -2207,13 +2336,199 @@ async function getPublicidadesFromCloud(sqliteRows) {
   return sqliteRows;
 }
 
-// Obtener publicidades activas (público)
+// Proxy dinámico para renovar miniaturas efímeras de Telegram (cdn4.telesco.pe) sin 404
+function extraerThumbDeHtmlTelegram(html, postSlug = '') {
+  if (!html) return '';
+  const $ = cheerio.load(html);
+  let targetMsg = postSlug ? $(`div.tgme_widget_message[data-post="${postSlug}"]`).first() : $();
+  if (!targetMsg.length && postSlug) {
+    const lowerTarget = postSlug.toLowerCase();
+    $('div.tgme_widget_message[data-post]').each((_, el) => {
+      if (String($(el).attr('data-post') || '').toLowerCase() === lowerTarget) {
+        targetMsg = $(el);
+        return false;
+      }
+    });
+  }
+  const scope = targetMsg.length ? targetMsg : $.root();
+  const candidates = [
+    scope.find('i.tgme_widget_message_video_thumb').first().attr('style'),
+    scope.find('.tgme_widget_message_photo_wrap').first().attr('style')
+  ];
+  for (const styleAttr of candidates) {
+    if (!styleAttr) continue;
+    const match = styleAttr.match(/background-image\s*:\s*url\(['"]?([^'")]+)['"]?\)/i);
+    if (match && match[1]) {
+      return match[1].replace(/&amp;/g, '&').trim();
+    }
+  }
+  const ogImg = $('meta[property="og:image"]').attr('content') || '';
+  if (ogImg && ogImg.startsWith('http') && !ogImg.includes('telegram.org/img/')) {
+    return ogImg.trim();
+  }
+  return '';
+}
+
+app.get('/api/tg-thumb', async (req, res) => {
+  const width = parseInt(req.query.w, 10) >= 650 ? 800 : 480;
+  let postSlug = String(req.query.post || '').trim();
+  let fallbackUrl = '';
+
+  if (!postSlug && req.query.id) {
+    const noticiaId = parseInt(req.query.id, 10);
+    if (Number.isFinite(noticiaId) && noticiaId > 0) {
+      const row = await new Promise((resolve) => {
+        db.get('SELECT url_original, imagen_url FROM noticias WHERE id = ?', [noticiaId], (err, r) => resolve(!err && r ? r : null));
+      });
+      if (row) {
+        fallbackUrl = row.imagen_url || '';
+        const m = String(row.url_original || '').match(/^tg-video:([A-Za-z0-9_]+\/\d+)/i);
+        if (m) postSlug = m[1];
+      }
+    }
+  }
+
+  if (!/^[A-Za-z0-9_]{3,64}\/\d{1,12}$/.test(postSlug)) {
+    if (fallbackUrl) {
+      return res.redirect(302, construirUrlWsrvCanonica(fallbackUrl, width));
+    }
+    return res.status(400).json({ error: 'Parámetro post inválido' });
+  }
+
+  const cached = tgThumbCache.get(postSlug);
+  if (cached && (Date.now() - cached.ts < TG_THUMB_CACHE_TTL_MS) && cached.url) {
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+    return res.redirect(302, construirUrlWsrvCanonica(cached.url, width));
+  }
+
+  const [channel, msgId] = postSlug.split('/');
+  const tgHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+  };
+
+  let freshThumb = '';
+  for (const url of [
+    `https://t.me/s/${encodeURIComponent(channel)}/${encodeURIComponent(msgId)}`,
+    `https://t.me/${encodeURIComponent(channel)}/${encodeURIComponent(msgId)}?embed=1`
+  ]) {
+    try {
+      const tgRes = await fetch(url, { headers: tgHeaders, signal: AbortSignal.timeout(7000) });
+      if (tgRes.ok) {
+        const html = await tgRes.text();
+        freshThumb = extraerThumbDeHtmlTelegram(html, postSlug);
+        if (freshThumb) break;
+      }
+    } catch (e) {
+      // Continuar con siguiente endpoint de Telegram
+    }
+  }
+
+  if (freshThumb) {
+    if (tgThumbCache.size > 500) tgThumbCache.clear();
+    tgThumbCache.set(postSlug, { url: freshThumb, ts: Date.now() });
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+    return res.redirect(302, construirUrlWsrvCanonica(freshThumb, width));
+  }
+
+  if (!fallbackUrl) {
+    const dbRow = await new Promise((resolve) => {
+      db.get('SELECT imagen_url FROM noticias WHERE url_original = ? LIMIT 1', [`tg-video:${postSlug}`], (err, r) => resolve(!err && r ? r : null));
+    });
+    if (dbRow && dbRow.imagen_url) fallbackUrl = dbRow.imagen_url;
+  }
+
+  if (fallbackUrl) {
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=600');
+    return res.redirect(302, construirUrlWsrvCanonica(fallbackUrl, width));
+  }
+
+  return res.status(404).end();
+});
+
+// Separa múltiples archivos de publicidad sin romper la coma interna de los Data URI base64
+function extraerPartesDataUriPublicidad(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.map((s) => String(s || '').trim()).filter(Boolean);
+  const text = String(raw).trim();
+  if (!text) return [];
+  if (text.includes('\n') || text.includes('|||')) {
+    return text.split(/\n|\|\|\|/).map((s) => s.trim()).filter(Boolean);
+  }
+  return [text];
+}
+
+// Servir creatividades Base64 de publicidad como binarios con caché CDN inmutable
+app.get('/api/publicidades/:id/media', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const idx = Math.max(0, parseInt(req.query.idx, 10) || 0);
+  if (!Number.isFinite(id) || id <= 0) {
+    return res.status(400).send('ID inválido');
+  }
+
+  try {
+    let ads = cachedPublicidadesConfig;
+    if (!Array.isArray(ads) || ads.length === 0) {
+      const dbRows = await new Promise((resolve) => {
+        db.all('SELECT * FROM publicidades', (err, rows) => resolve(err ? [] : (rows || [])));
+      });
+      ads = await getPublicidadesFromCloud(dbRows);
+    }
+
+    const ad = (ads || []).find((a) => Number(a.id) === id);
+    if (!ad || !ad.url_archivo) {
+      return res.status(404).send('Publicidad no encontrada');
+    }
+
+    const parts = extraerPartesDataUriPublicidad(ad.url_archivo);
+    const mediaStr = parts[idx] || parts[0] || '';
+    if (!mediaStr) {
+      return res.status(404).send('Media no disponible');
+    }
+
+    const match = mediaStr.match(/^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/s);
+    if (match && match.length === 3) {
+      const mimeType = match[1];
+      const buffer = Buffer.from(match[2], 'base64');
+      res.setHeader('Content-Type', mimeType);
+      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
+      return res.send(buffer);
+    }
+
+    if (mediaStr.startsWith('http://') || mediaStr.startsWith('https://') || mediaStr.startsWith('/')) {
+      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+      return res.redirect(302, mediaStr);
+    }
+
+    return res.status(404).send('Formato de media no soportado');
+  } catch (err) {
+    console.error('Error al servir media de publicidad:', err.message);
+    return res.status(500).send('Error al obtener media');
+  }
+});
+
+// Obtener publicidades activas (público — reemplaza payloads Base64 pesados por URLs cacheadas)
 app.get('/api/publicidades', (req, res) => {
   db.all('SELECT * FROM publicidades WHERE activo = 1', async (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
     const cloudRows = await getPublicidadesFromCloud(rows);
-    const activeCloudRows = cloudRows.filter(r => r.activo === 1);
-    res.json(activeCloudRows);
+    const activeCloudRows = (cloudRows || []).filter((r) => r.activo === 1);
+    const slimAds = activeCloudRows.map((ad) => {
+      const raw = ad.url_archivo;
+      if (!raw || (!String(raw).includes('data:image/') && !String(raw).includes('data:video/'))) {
+        return ad;
+      }
+      const parts = extraerPartesDataUriPublicidad(raw);
+      const mappedParts = parts.map((part, idx) =>
+        part.startsWith('data:') ? `/api/publicidades/${ad.id}/media?idx=${idx}` : part
+      );
+      return {
+        ...ad,
+        url_archivo: mappedParts.join('\n')
+      };
+    });
+    res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300, stale-while-revalidate=600');
+    res.json(slimAds);
   });
 });
 

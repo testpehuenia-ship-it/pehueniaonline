@@ -1300,14 +1300,49 @@ function runPythonScript(args) {
 }
 
 /**
+ * Sube un buffer de imagen a Catbox para obtener una URL permanente en entornos serverless (Vercel).
+ */
+async function subirBufferACatbox(buffer, fileName, mimeType = 'image/jpeg') {
+  if (!buffer || buffer.length === 0) return '';
+  try {
+    const formData = new FormData();
+    formData.append('reqtype', 'fileupload');
+    const fileBlob = new Blob([buffer], { type: mimeType });
+    formData.append('fileToUpload', fileBlob, fileName);
+
+    const uploadRes = await fetch('https://catbox.moe/user/api.php', {
+      method: 'POST',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+      },
+      body: formData,
+      signal: AbortSignal.timeout(12000)
+    });
+
+    if (uploadRes.ok) {
+      const fileUrl = (await uploadRes.text()).trim();
+      if (fileUrl.startsWith('http')) {
+        return fileUrl;
+      }
+    }
+  } catch (err) {
+    console.warn('Error al subir portada a Catbox:', err.message);
+  }
+  return '';
+}
+
+/**
  * Genera la portada HD 1280x720 usando Python Pillow (bin/tg_cover_helper.py).
  */
 async function generarPortadaLocal(videoItem, newsPackage, options = {}) {
-  ensureUploadsDir();
+  const isServerless = Boolean(process.env.VERCEL);
+  if (!isServerless) {
+    ensureUploadsDir();
+  }
 
   const safeSlug = String(videoItem.post_id || `tg_${Date.now()}`).replace(/[^A-Za-z0-9_-]/g, '_');
   const fileName = `tg_cover_${safeSlug}_${Date.now()}.jpg`;
-  const outputPath = path.join(UPLOADS_DIR, fileName);
+  const outputPath = isServerless ? path.join(os.tmpdir(), fileName) : path.join(UPLOADS_DIR, fileName);
   const tempJsonPath = path.join(os.tmpdir(), `tg_cover_cfg_${safeSlug}_${Date.now()}.json`);
 
   const cfg = {
@@ -1327,17 +1362,32 @@ async function generarPortadaLocal(videoItem, newsPackage, options = {}) {
     if (!parsed.ok || !fs.existsSync(outputPath)) {
       throw new Error(parsed.error || 'No se pudo generar la portada JPG.');
     }
+    if (isServerless) {
+      const buf = fs.readFileSync(outputPath);
+      try { fs.unlinkSync(outputPath); } catch (e) {}
+      const catboxUrl = await subirBufferACatbox(buf, fileName, 'image/jpeg');
+      if (catboxUrl) return catboxUrl;
+      throw new Error('No se pudo persistir la portada en Catbox en entorno serverless.');
+    }
     return `/uploads/${fileName}`;
   } catch (err) {
-    console.warn('Fallo generador Python Pillow, intentando guardar miniatura directa:', err.message);
-    // Fallback: si falla Python, intentar descargar la miniatura directamente a /uploads/
+    console.warn('Fallo generador Python Pillow, intentando persistir miniatura:', err.message);
+    // Fallback: descargar la miniatura directamente a /uploads/ (local) o subirla a Catbox (serverless)
     if (videoItem.thumb_url && videoItem.thumb_url.startsWith('http')) {
       try {
         const res = await fetch(videoItem.thumb_url, { signal: AbortSignal.timeout(12000) });
         if (res.ok) {
           const buf = Buffer.from(await res.arrayBuffer());
-          fs.writeFileSync(outputPath, buf);
-          return `/uploads/${fileName}`;
+          if (!isServerless) {
+            try {
+              fs.writeFileSync(outputPath, buf);
+              return `/uploads/${fileName}`;
+            } catch (writeErr) {
+              console.warn('No se pudo guardar portada localmente, subiendo a Catbox:', writeErr.message);
+            }
+          }
+          const catboxUrl = await subirBufferACatbox(buf, fileName, 'image/jpeg');
+          if (catboxUrl) return catboxUrl;
         }
       } catch (e2) {
         // Ignorar

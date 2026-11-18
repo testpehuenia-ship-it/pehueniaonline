@@ -9,8 +9,10 @@
   <meta name="description" content="Diario digital de Villa Pehuenia y Moquehue. Noticias locales, provinciales, nacionales, deportes, clima e información turística.">
   <meta name="robots" content="index, follow">
   
-  <!-- Resource Hints (Preconnect y DNS-Prefetch para CDN de imágenes y APIs) -->
+  <!-- Resource Hints (Preconnect, Preload de portada y DNS-Prefetch para CDN de imágenes) -->
+  <link rel="preload" href="/api/home-bundle" as="fetch" crossorigin="anonymous">
   <link rel="preconnect" href="https://wsrv.nl" crossorigin>
+  <link rel="dns-prefetch" href="https://wsrv.nl">
   <link rel="preconnect" href="https://cdn3.neuqueninforma.com.ar" crossorigin>
   <link rel="dns-prefetch" href="https://www.rionegro.com.ar">
   <link rel="dns-prefetch" href="https://api.open-meteo.com">

@@ -38,6 +38,10 @@
       "dest": "/public/uploads/$1"
     },
     {
+      "src": "/widgets/(.*)",
+      "dest": "/public/widgets/$1"
+    },
+    {
       "src": "/index.html",
       "dest": "/public/index.html"
     },
