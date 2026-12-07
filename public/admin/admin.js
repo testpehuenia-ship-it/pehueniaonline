@@ -119,6 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Inputs Form Config
     formConfig: document.getElementById('form-configuraciones'),
     configGeminiKey: document.getElementById('config-gemini-key'),
+    configGroqKey: document.getElementById('config-groq-key'),
     configAnalyticsId: document.getElementById('config-analytics-id'),
     configNombreDiario: document.getElementById('config-nombre-diario'),
     configClimaCiudad: document.getElementById('config-clima-ciudad'),
@@ -427,6 +428,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const configs = await res.json();
       
       el.configGeminiKey.value = configs.gemini_api_key || '';
+      if (el.configGroqKey) el.configGroqKey.value = configs.groq_api_key || '';
       el.configAnalyticsId.value = configs.analytics_id || '';
       el.configNombreDiario.value = configs.nombre_diario || 'PEHUENIA ONLINE';
       el.configClimaCiudad.value = configs.clima_ciudad || 'Villa Pehuenia';
@@ -519,6 +521,7 @@ document.addEventListener('DOMContentLoaded', () => {
     e.preventDefault();
     const payload = {
       gemini_api_key: el.configGeminiKey.value.trim(),
+      groq_api_key: el.configGroqKey ? el.configGroqKey.value.trim() : '',
       analytics_id: el.configAnalyticsId.value.trim(),
       nombre_diario: el.configNombreDiario.value.trim(),
       clima_ciudad: el.configClimaCiudad.value.trim(),

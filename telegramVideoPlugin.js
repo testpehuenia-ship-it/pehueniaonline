@@ -850,15 +850,18 @@ async function scrapearFuenteTelegram(channelInput, botToken = '', limit = 5) {
  */
 function obtenerClavesIA(db) {
   return new Promise((resolve) => {
-    db.all("SELECT clave, valor FROM configuraciones WHERE clave IN ('gemini_api_key', 'zai_api_key')", (err, rows) => {
-      if (err || !rows) return resolve({ geminiKeys: [], zaiKey: '' });
+    db.all("SELECT clave, valor FROM configuraciones WHERE clave IN ('gemini_api_key', 'groq_api_key', 'zai_api_key')", (err, rows) => {
+      if (err || !rows) return resolve({ geminiKeys: [], groqKeys: [], zaiKey: '' });
       const map = {};
       rows.forEach((r) => { map[r.clave] = r.valor; });
       const geminiKeys = map.gemini_api_key
         ? String(map.gemini_api_key).split(',').map((k) => k.trim()).filter(Boolean)
         : [];
+      const groqKeys = map.groq_api_key
+        ? String(map.groq_api_key).split(',').map((k) => k.trim()).filter(Boolean)
+        : [];
       const zaiKey = map.zai_api_key ? String(map.zai_api_key).trim() : '';
-      resolve({ geminiKeys, zaiKey });
+      resolve({ geminiKeys, groqKeys, zaiKey });
     });
   });
 }
@@ -1191,8 +1194,8 @@ async function generarPaqueteEditorialNoticia(videoItem, options = {}, db) {
     return generarPaqueteLocalPeriodistico(videoItem, tone);
   }
 
-  const { geminiKeys, zaiKey } = await obtenerClavesIA(db);
-  if (geminiKeys.length === 0 && !zaiKey) {
+  const { geminiKeys, groqKeys = [], zaiKey } = await obtenerClavesIA(db);
+  if (geminiKeys.length === 0 && groqKeys.length === 0 && !zaiKey) {
     return generarPaqueteLocalPeriodistico(videoItem, tone);
   }
 
@@ -1236,6 +1239,45 @@ async function generarPaqueteEditorialNoticia(videoItem, options = {}, db) {
         }
       } catch (err) {
         console.warn(`Telegram AI (${modelName}) fallback:`, err.message);
+      }
+    }
+  }
+
+  // Intentar Groq en texto si está configurado
+  if (groqKeys.length > 0) {
+    const groqModels = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'];
+    for (const groqKey of groqKeys) {
+      for (const modelId of groqModels) {
+        try {
+          const gRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${groqKey}`
+            },
+            body: JSON.stringify({
+              model: modelId,
+              messages: [{ role: 'user', content: prompt }],
+              response_format: { type: 'json_object' }
+            }),
+            signal: AbortSignal.timeout(25000)
+          });
+          if (!gRes.ok) continue;
+          const gData = await gRes.json();
+          const raw = gData?.choices?.[0]?.message?.content;
+          if (raw) {
+            const parsed = JSON.parse(raw.trim().replace(/^```json\s*|\s*```$/gi, ''));
+            if (parsed && parsed.title) {
+              parsed.model_used = `groq:${modelId}`;
+              return normalizeEditorialPackage(parsed, {
+                seed: videoItem.post_id || parsed.title,
+                contextText: videoItem.clean_caption || ''
+              });
+            }
+          }
+        } catch (e) {
+          console.warn(`Groq (${modelId}) fallback en Telegram plugin:`, e.message);
+        }
       }
     }
   }
@@ -1364,7 +1406,7 @@ async function generarPortadaLocal(videoItem, newsPackage, options = {}) {
     }
     if (isServerless) {
       const buf = fs.readFileSync(outputPath);
-      try { fs.unlinkSync(outputPath); } catch (e) {}
+      try { fs.unlinkSync(outputPath); } catch (e) { }
       const catboxUrl = await subirBufferACatbox(buf, fileName, 'image/jpeg');
       if (catboxUrl) return catboxUrl;
       throw new Error('No se pudo persistir la portada en Catbox en entorno serverless.');
@@ -1400,7 +1442,7 @@ async function generarPortadaLocal(videoItem, newsPackage, options = {}) {
   } finally {
     try {
       if (fs.existsSync(tempJsonPath)) fs.unlinkSync(tempJsonPath);
-    } catch (e) {}
+    } catch (e) { }
   }
 }
 

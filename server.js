@@ -83,7 +83,69 @@ function invalidarCachePublico() {
 // MOTOR DE REFORMULACIÓN (INTEGRACIÓN IA)
 // ==========================================
 
-async function reformularNoticia(tituloOriginal, contenidoOriginal, apiKeys = [], zaiKey = '', intento = 1, forceZai = false, keyIndex = 0) {
+async function callGroqReformulacion(systemPrompt, tituloOriginal, contenidoOriginal, groqKeys = []) {
+  const keys = Array.isArray(groqKeys)
+    ? groqKeys
+    : (groqKeys ? String(groqKeys).split(',').map((k) => k.trim()).filter(Boolean) : []);
+  if (keys.length === 0) return null;
+
+  const groqModels = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile'];
+  let lastErr = null;
+
+  for (const groqKey of keys) {
+    for (const modelId of groqModels) {
+      try {
+        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${groqKey}`
+          },
+          body: JSON.stringify({
+            model: modelId,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: `Noticia Original:\nTítulo: ${tituloOriginal}\nContenido: ${contenidoOriginal}` }
+            ],
+            response_format: { type: 'json_object' },
+            temperature: 0.5
+          }),
+          signal: AbortSignal.timeout(25000)
+        });
+
+        if (!response.ok) {
+          lastErr = new Error(`API de Groq (${modelId}) retornó estado: ${response.status}`);
+          continue;
+        }
+
+        const data = await response.json();
+        const rawText = data?.choices?.[0]?.message?.content;
+        if (!rawText) {
+          lastErr = new Error(`Respuesta vacía de Groq (${modelId})`);
+          continue;
+        }
+
+        const cleanedJson = rawText.trim().replace(/^```json\s*|\s*```$/gi, '');
+        const result = JSON.parse(cleanedJson);
+        return {
+          titulo: result.titulo || tituloOriginal,
+          contenido: result.contenido || contenidoOriginal
+        };
+      } catch (err) {
+        lastErr = err;
+        console.warn(`Error con Groq (${modelId}):`, err.message);
+      }
+    }
+  }
+
+  return {
+    titulo: tituloOriginal,
+    contenido: contenidoOriginal,
+    error: lastErr ? lastErr.message : 'No se pudo reformular con Groq'
+  };
+}
+
+async function reformularNoticia(tituloOriginal, contenidoOriginal, apiKeys = [], zaiKey = '', intento = 1, forceZai = false, keyIndex = 0, groqKeys = []) {
   const systemPrompt = `Eres un redactor de noticias profesional para el diario Pehuenia Online. Tu tarea es:
 1. Cambiar el título por uno más atractivo, limpio y moderno (estilo periodístico impecable, aplicando principios de curiosidad-contraste, evitando clickbait genérico).
 2. Reformular el desarrollo de la noticia para que sea más clara, fluida y con una redacción periodística elegante. El contenido devuelto en el campo "contenido" debe estar estructurado en párrafos envueltos en etiquetas HTML <p>...</p> para mantener el formato y separación adecuados.
@@ -97,10 +159,11 @@ Devuelve la respuesta en formato JSON estructurado exactamente así:
   "contenido": "Cuerpo de la noticia reformulado..."
 }`;
 
-  const keysArray = Array.isArray(apiKeys) ? apiKeys : (apiKeys ? [apiKeys] : []);
+  const keysArray = Array.isArray(apiKeys) ? apiKeys : (apiKeys ? String(apiKeys).split(',').map(k => k.trim()).filter(Boolean) : []);
+  const groqArray = Array.isArray(groqKeys) ? groqKeys : (groqKeys ? String(groqKeys).split(',').map(k => k.trim()).filter(Boolean) : []);
   const currentGeminiKey = keysArray[keyIndex] || '';
 
-  if (!currentGeminiKey && !zaiKey) {
+  if (!currentGeminiKey && !zaiKey && groqArray.length === 0) {
     // Si no hay API Key configurada, realizamos una reformulación "mock" inteligente a nivel local
     console.log('API Keys no configuradas. Usando reformulador simulado local.');
 
@@ -137,8 +200,16 @@ Devuelve la respuesta en formato JSON estructurado exactamente así:
     };
   }
 
-  // 1. Intentar con Z.ai si forceZai es true o si no tenemos Gemini keys pero sí zaiKey
-  if (forceZai || (!currentGeminiKey && zaiKey)) {
+  // Si no hay clave de Gemini configurada pero sí hay clave de Groq, usar Groq directamente
+  if (!currentGeminiKey && !forceZai && groqArray.length > 0) {
+    const groqRes = await callGroqReformulacion(systemPrompt, tituloOriginal, contenidoOriginal, groqArray);
+    if (groqRes && !groqRes.error) return groqRes;
+    if (zaiKey) return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, true, 0, groqArray);
+    return groqRes || { titulo: tituloOriginal, contenido: contenidoOriginal };
+  }
+
+  // 1. Intentar con Z.ai si forceZai es true o si no tenemos Gemini/Groq keys pero sí zaiKey
+  if (forceZai || (!currentGeminiKey && groqArray.length === 0 && zaiKey)) {
     try {
       console.log(`Intentando reformulación usando la API de Z.ai (modelo glm-5-turbo)...`);
       const response = await fetch('https://api.z.ai/api/paas/v4/chat/completions', {
@@ -158,11 +229,12 @@ Devuelve la respuesta en formato JSON estructurado exactamente así:
       });
 
       if (response.status === 429) {
-        if (intento <= 3) {
+        const errBody = await response.clone().text().catch(() => '');
+        if (!/insufficient balance|1113/i.test(errBody) && intento <= 3) {
           const delay = intento * 5000; // 5s, 10s, 15s
           console.warn(`Límite de cuota Z.ai alcanzado (429). Reintentando intento ${intento}/3 en ${delay / 1000}s...`);
           await new Promise(res => setTimeout(res, delay));
-          return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, intento + 1, true, keyIndex);
+          return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, intento + 1, true, keyIndex, groqArray);
         }
       }
 
@@ -254,7 +326,7 @@ Devuelve la respuesta en formato JSON estructurado exactamente así:
       const delay = intento * 6000; // 6s, 12s, 18s
       console.warn(`Límite de cuota Gemini (clave #${keyIndex + 1}) alcanzado (429) para "${tituloOriginal}". Reintentando intento ${intento}/3 en ${delay / 1000}s...`);
       await new Promise(res => setTimeout(res, delay));
-      return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, intento + 1, false, keyIndex);
+      return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, intento + 1, false, keyIndex, groqArray);
     }
   }
 
@@ -264,13 +336,20 @@ Devuelve la respuesta en formato JSON estructurado exactamente así:
   // Rotar a la siguiente clave si hay disponibles
   if (keyIndex + 1 < keysArray.length) {
     console.warn(`Rotando a la siguiente clave de Gemini (#${keyIndex + 2})...`);
-    return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, false, keyIndex + 1);
+    return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, false, keyIndex + 1, groqArray);
   }
 
-  // Si no quedan claves de Gemini y tenemos zaiKey, rotamos a Z.ai
+  // Si fallaron todas las claves de Gemini y tenemos Groq, rotar a Groq
+  if (groqArray.length > 0) {
+    console.warn('Claves de Gemini agotadas o con error. Rotando a la API de Groq...');
+    const groqRes = await callGroqReformulacion(systemPrompt, tituloOriginal, contenidoOriginal, groqArray);
+    if (groqRes && !groqRes.error) return groqRes;
+  }
+
+  // Si no quedan claves de Gemini/Groq y tenemos zaiKey, rotamos a Z.ai
   if (zaiKey) {
-    console.warn(`Rotando a la API de Z.ai tras error de Gemini...`);
-    return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, true, 0);
+    console.warn(`Rotando a la API de Z.ai tras error de Gemini/Groq...`);
+    return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, true, 0, groqArray);
   }
 
   return {
@@ -588,16 +667,20 @@ async function procesarCampana(campanaId) {
           return resolve(tgResult);
         }
 
-        // Obtener la API key de Gemini y Z.ai para ver si podemos reformular
-        const [apiKeyRow, zaiKeyRow] = await Promise.all([
+        // Obtener las API keys de Gemini, Groq y Z.ai para reformulación con respaldo
+        const [apiKeyRow, groqKeyRow, zaiKeyRow] = await Promise.all([
           new Promise((res) => {
             db.get("SELECT valor FROM configuraciones WHERE clave = 'gemini_api_key'", (err, row) => res(row));
+          }),
+          new Promise((res) => {
+            db.get("SELECT valor FROM configuraciones WHERE clave = 'groq_api_key'", (err, row) => res(row));
           }),
           new Promise((res) => {
             db.get("SELECT valor FROM configuraciones WHERE clave = 'zai_api_key'", (err, row) => res(row));
           })
         ]);
         const apiKeys = apiKeyRow && apiKeyRow.valor ? apiKeyRow.valor.split(',').map(k => k.trim()).filter(Boolean) : [];
+        const groqKeys = groqKeyRow && groqKeyRow.valor ? groqKeyRow.valor.split(',').map(k => k.trim()).filter(Boolean) : [];
         const zaiKey = zaiKeyRow ? zaiKeyRow.valor : '';
 
         // Parsear el feed RSS (enviando cabeceras de navegador primero, con fallback a HTML o proxy rss2json)
@@ -1139,7 +1222,7 @@ async function procesarCampana(campanaId) {
             const autoReformular = (campana.auto_reformular == 1 || campana.auto_reformular === true || campana.auto_reformular === '1');
             if (autoReformular) {
               console.log(`Reformulando noticia con IA: "${item.title}"`);
-              const reformulado = await reformularNoticia(item.title, contenidoOriginal, apiKeys, zaiKey);
+              const reformulado = await reformularNoticia(item.title, contenidoOriginal, apiKeys, zaiKey, 1, false, 0, groqKeys);
               tituloFinal = reformulado.titulo;
               contenidoFinal = reformulado.contenido;
             }
@@ -2167,13 +2250,17 @@ app.post('/api/admin/campanas/:id/ejecutar', async (req, res) => {
 app.post('/api/admin/reformular', async (req, res) => {
   const { titulo, contenido } = req.body;
 
-  // Obtener la clave API de la base de datos
-  db.get("SELECT valor FROM configuraciones WHERE clave = 'gemini_api_key'", async (err, row) => {
+  // Obtener claves API de la base de datos (Gemini, Groq y Z.ai)
+  db.all("SELECT clave, valor FROM configuraciones WHERE clave IN ('gemini_api_key', 'groq_api_key', 'zai_api_key')", async (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
-    const apiKey = row ? row.valor : '';
+    const cfg = {};
+    (rows || []).forEach((r) => { cfg[r.clave] = r.valor; });
+    const apiKeys = cfg.gemini_api_key ? String(cfg.gemini_api_key).split(',').map((k) => k.trim()).filter(Boolean) : [];
+    const groqKeys = cfg.groq_api_key ? String(cfg.groq_api_key).split(',').map((k) => k.trim()).filter(Boolean) : [];
+    const zaiKey = cfg.zai_api_key ? String(cfg.zai_api_key).trim() : '';
 
     try {
-      const reformulado = await reformularNoticia(titulo, contenido, apiKey);
+      const reformulado = await reformularNoticia(titulo, contenido, apiKeys, zaiKey, 1, false, 0, groqKeys);
       res.json(reformulado);
     } catch (error) {
       res.status(500).json({ error: error.message });
