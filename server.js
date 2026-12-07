@@ -103,19 +103,19 @@ Devuelve la respuesta en formato JSON estructurado exactamente así:
   if (!currentGeminiKey && !zaiKey) {
     // Si no hay API Key configurada, realizamos una reformulación "mock" inteligente a nivel local
     console.log('API Keys no configuradas. Usando reformulador simulado local.');
-    
+
     // Crear un título alternativo sutil
     let nuevoTitulo = tituloOriginal;
     if (!tituloOriginal.includes('(Actualizado)')) {
       nuevoTitulo = `${tituloOriginal} (Actualizado)`;
     }
-    
+
     // Reformulación simulada local que conserva todo el desarrollo HTML completo
     let nuevoContenido = contenidoOriginal;
     try {
       const $ = cheerio.load(contenidoOriginal);
       const firstParagraph = $('p').first();
-      
+
       if (firstParagraph.length) {
         const text = firstParagraph.html();
         if (!text.includes('Villa Pehuenia.')) {
@@ -160,7 +160,7 @@ Devuelve la respuesta en formato JSON estructurado exactamente así:
       if (response.status === 429) {
         if (intento <= 3) {
           const delay = intento * 5000; // 5s, 10s, 15s
-          console.warn(`Límite de cuota Z.ai alcanzado (429). Reintentando intento ${intento}/3 en ${delay/1000}s...`);
+          console.warn(`Límite de cuota Z.ai alcanzado (429). Reintentando intento ${intento}/3 en ${delay / 1000}s...`);
           await new Promise(res => setTimeout(res, delay));
           return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, intento + 1, true, keyIndex);
         }
@@ -190,78 +190,94 @@ Devuelve la respuesta en formato JSON estructurado exactamente así:
     }
   }
 
-  // 2. Intentar con Gemini por defecto
-  try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${currentGeminiKey}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: `${systemPrompt}\n\nNoticia Original:\nTítulo: ${tituloOriginal}\nContenido: ${contenidoOriginal}`
-          }]
-        }],
-        generationConfig: {
-          responseMimeType: "application/json"
+  // 2. Intentar con Gemini por defecto (probando modelos vigentes en orden de prioridad)
+  const geminiModels = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash'];
+  let lastGeminiError = null;
+  let allRateLimited = true;
+
+  for (const modelName of geminiModels) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(currentGeminiKey)}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            contents: [{
+              parts: [{
+                text: `${systemPrompt}\n\nNoticia Original:\nTítulo: ${tituloOriginal}\nContenido: ${contenidoOriginal}`
+              }]
+            }],
+            generationConfig: {
+              responseMimeType: "application/json"
+            }
+          }),
+          signal: AbortSignal.timeout(25000)
         }
-      })
-    });
+      );
 
-    if (response.status === 429) {
-      if (intento <= 3) {
-        const delay = intento * 6000; // 6s, 12s, 18s
-        console.warn(`Límite de cuota Gemini (clave #${keyIndex + 1}) alcanzado (429) para "${tituloOriginal}". Reintentando intento ${intento}/3 en ${delay/1000}s...`);
-        await new Promise(res => setTimeout(res, delay));
-        return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, intento + 1, false, keyIndex);
+      if (response.status === 429) {
+        lastGeminiError = new Error(`API de Gemini (${modelName}) retornó estado: 429`);
+        continue;
       }
-      
-      // Si agotamos los intentos de esta clave y hay más claves Gemini, rotamos a la siguiente
-      if (keyIndex + 1 < keysArray.length) {
-        console.warn(`Clave de Gemini #${keyIndex + 1} agotada por cuota. Rotando a la clave #${keyIndex + 2}...`);
-        return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, false, keyIndex + 1);
-      }
-      
-      // Si agotamos todas las claves de Gemini y tenemos zaiKey, rotamos a Z.ai
-      if (zaiKey) {
-        console.warn(`Todas las claves de Gemini agotadas. Rotando a la API de Z.ai...`);
-        return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, true, 0);
-      }
-    }
 
-    if (!response.ok) {
-      throw new Error(`API de Gemini retornó estado: ${response.status}`);
-    }
+      allRateLimited = false;
 
-    const data = await response.json();
-    const responseText = data.candidates[0].content.parts[0].text;
-    const result = JSON.parse(responseText.trim());
-    return {
-      titulo: result.titulo || tituloOriginal,
-      contenido: result.contenido || contenidoOriginal
-    };
-  } catch (error) {
-    console.error(`Error al reformular con Gemini (clave #${keyIndex + 1}):`, error.message);
-    
-    // Rotar a la siguiente clave si hay disponibles
-    if (keyIndex + 1 < keysArray.length) {
-      console.warn(`Rotando a la siguiente clave de Gemini (#${keyIndex + 2})...`);
-      return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, false, keyIndex + 1);
+      if (!response.ok) {
+        lastGeminiError = new Error(`API de Gemini (${modelName}) retornó estado: ${response.status}`);
+        continue;
+      }
+
+      const data = await response.json();
+      const responseText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!responseText) {
+        lastGeminiError = new Error(`Respuesta vacía de Gemini (${modelName})`);
+        continue;
+      }
+      const cleanedJson = responseText.trim().replace(/^```json\s*|\s*```$/gi, '');
+      const result = JSON.parse(cleanedJson);
+      return {
+        titulo: result.titulo || tituloOriginal,
+        contenido: result.contenido || contenidoOriginal
+      };
+    } catch (modelErr) {
+      allRateLimited = false;
+      lastGeminiError = modelErr;
+      console.warn(`Error con modelo Gemini ${modelName} (clave #${keyIndex + 1}):`, modelErr.message);
     }
-    
-    // Si no quedan claves de Gemini y tenemos zaiKey, rotamos a Z.ai
-    if (zaiKey) {
-      console.warn(`Rotando a la API de Z.ai tras error de Gemini...`);
-      return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, true, 0);
-    }
-    
-    return {
-      titulo: tituloOriginal,
-      contenido: contenidoOriginal,
-      error: error.message
-    };
   }
+
+  if (allRateLimited) {
+    if (intento <= 3) {
+      const delay = intento * 6000; // 6s, 12s, 18s
+      console.warn(`Límite de cuota Gemini (clave #${keyIndex + 1}) alcanzado (429) para "${tituloOriginal}". Reintentando intento ${intento}/3 en ${delay / 1000}s...`);
+      await new Promise(res => setTimeout(res, delay));
+      return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, intento + 1, false, keyIndex);
+    }
+  }
+
+  const error = lastGeminiError || new Error('No se pudo reformular con los modelos Gemini disponibles.');
+  console.error(`Error al reformular con Gemini (clave #${keyIndex + 1}):`, error.message);
+
+  // Rotar a la siguiente clave si hay disponibles
+  if (keyIndex + 1 < keysArray.length) {
+    console.warn(`Rotando a la siguiente clave de Gemini (#${keyIndex + 2})...`);
+    return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, false, keyIndex + 1);
+  }
+
+  // Si no quedan claves de Gemini y tenemos zaiKey, rotamos a Z.ai
+  if (zaiKey) {
+    console.warn(`Rotando a la API de Z.ai tras error de Gemini...`);
+    return reformularNoticia(tituloOriginal, contenidoOriginal, keysArray, zaiKey, 1, true, 0);
+  }
+
+  return {
+    titulo: tituloOriginal,
+    contenido: contenidoOriginal,
+    error: error.message
+  };
 }
 
 // Helper para truncar el HTML respetando los límites de palabras y caracteres sin romper etiquetas HTML
@@ -269,33 +285,33 @@ function truncarHtml(html, maxPalabras, maxCaracteres) {
   if (!html) return '';
   const cheerio = require('cheerio');
   const $ = cheerio.load(html);
-  
+
   let palabrasTotales = 0;
   let caracteresTotales = 0;
   let limiteAlcanzado = false;
-  
+
   $('body').children().each((i, el) => {
     if (limiteAlcanzado) {
       $(el).remove();
       return;
     }
-    
+
     const text = $(el).text().trim();
     if (!text) return;
-    
+
     const palabras = text.split(/\s+/).filter(Boolean);
-    
+
     if (palabrasTotales + palabras.length > maxPalabras || caracteresTotales + text.length > maxCaracteres) {
       const palabrasDisponibles = maxPalabras - palabrasTotales;
       const caracteresDisponibles = maxCaracteres - caracteresTotales;
-      
+
       let nuevoTexto = '';
       if (palabrasDisponibles > 0 && palabras.length > 0) {
         nuevoTexto = palabras.slice(0, palabrasDisponibles).join(' ') + '...';
       } else {
         nuevoTexto = text.slice(0, Math.max(0, caracteresDisponibles)) + '...';
       }
-      
+
       $(el).text(nuevoTexto);
       limiteAlcanzado = true;
     } else {
@@ -303,7 +319,7 @@ function truncarHtml(html, maxPalabras, maxCaracteres) {
       caracteresTotales += text.length;
     }
   });
-  
+
   return $('body').html() || html;
 }
 
@@ -397,11 +413,11 @@ function precalentarImagenesWsrv(urls = []) {
             method: 'GET',
             headers: { Accept: 'image/webp,image/*,*/*;q=0.8' },
             signal: AbortSignal.timeout(5000)
-          }).catch(() => {})
+          }).catch(() => { })
         )
       );
     }
-  })().catch(() => {});
+  })().catch(() => { });
 }
 
 // Limpia fragmentos de resumen para tarjetas sin enviar todo el cuerpo HTML completo
@@ -587,7 +603,7 @@ async function procesarCampana(campanaId) {
         // Parsear el feed RSS (enviando cabeceras de navegador primero, con fallback a HTML o proxy rss2json)
         let feed;
         let esPaginaHtml = false;
-        
+
         try {
           if (!campana.url_feed.includes('/feed') && !campana.url_feed.includes('rss') && !campana.url_feed.endsWith('.xml')) {
             esPaginaHtml = true;
@@ -621,12 +637,12 @@ async function procesarCampana(campanaId) {
             }
             const htmlText = await responsePage.text();
             const $html = cheerio.load(htmlText);
-            
+
             const enlacesEncontrados = [];
             $html('article a, h1 a, h2 a, h3 a, h4 a, .post-title a, .entry-title a, .card a, .noticia a, .c-news-card a, .c-news-list a').each((i, el) => {
               const href = $html(el).attr('href');
               const titulo = $html(el).text().trim();
-              
+
               if (href && titulo && titulo.length > 15 && !href.includes('/category/') && !href.includes('/tag/') && !href.includes('/autor/')) {
                 const urlAbsoluta = resolverUrlAbsoluta(href, campana.url_feed);
                 if (!enlacesEncontrados.some(l => l.url === urlAbsoluta)) {
@@ -700,17 +716,17 @@ async function procesarCampana(campanaId) {
             const tituloLower = (item.title || '').toLowerCase();
             const linkLower = (item.link || '').toLowerCase();
             if (
-              tituloLower.includes('necrologica') || 
-              tituloLower.includes('necrológica') || 
-              tituloLower.includes('sepelio') || 
-              tituloLower.includes('ultimo adios') || 
-              tituloLower.includes('último adiós') || 
+              tituloLower.includes('necrologica') ||
+              tituloLower.includes('necrológica') ||
+              tituloLower.includes('sepelio') ||
+              tituloLower.includes('ultimo adios') ||
+              tituloLower.includes('último adiós') ||
               tituloLower.includes('obituario') ||
               (tituloLower.includes('calf') && (tituloLower.includes('sepelio') || tituloLower.includes('funebre') || tituloLower.includes('fúnebre') || tituloLower.includes('fallecido'))) ||
-              linkLower.includes('necrologica') || 
-              linkLower.includes('necrológica') || 
-              linkLower.includes('sepelio') || 
-              linkLower.includes('ultimo-adios') || 
+              linkLower.includes('necrologica') ||
+              linkLower.includes('necrológica') ||
+              linkLower.includes('sepelio') ||
+              linkLower.includes('ultimo-adios') ||
               linkLower.includes('obituario') ||
               (linkLower.includes('calf') && (linkLower.includes('sepelio') || linkLower.includes('funebre') || linkLower.includes('fallecido')))
             ) {
@@ -720,12 +736,12 @@ async function procesarCampana(campanaId) {
 
             // Omitir noticias de lotería, quiniela y sorteos
             if (
-              tituloLower.includes('loteria') || 
-              tituloLower.includes('lotería') || 
-              tituloLower.includes('quiniela') || 
+              tituloLower.includes('loteria') ||
+              tituloLower.includes('lotería') ||
+              tituloLower.includes('quiniela') ||
               tituloLower.includes('sorteo de hoy') ||
-              linkLower.includes('loteria') || 
-              linkLower.includes('lotería') || 
+              linkLower.includes('loteria') ||
+              linkLower.includes('lotería') ||
               linkLower.includes('quiniela') ||
               linkLower.includes('sorteo-de-hoy')
             ) {
@@ -745,21 +761,21 @@ async function procesarCampana(campanaId) {
             const esImagenValida = (url, type) => {
               if (!url) return false;
               if (type && (type.startsWith('audio/') || type.startsWith('video/'))) return false;
-              
+
               if (url.includes('espncdn.com/combiner/i') || url.includes('/combiner/i')) {
                 return true;
               }
-              
+
               const urlDecoded = decodeURIComponent(url);
               const ext = urlDecoded.split('?')[0].split('.').pop().toLowerCase();
               if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg', 'bmp'].includes(ext)) return true;
-              
+
               for (const possibleExt of ['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg', 'bmp']) {
                 if (urlDecoded.toLowerCase().includes('.' + possibleExt)) {
                   return true;
                 }
               }
-              
+
               return !!(type && type.startsWith('image/'));
             };
 
@@ -831,16 +847,16 @@ async function procesarCampana(campanaId) {
 
             // Fallback robusto y extracción de contenido: si no hay imagen destacada o si el contenido es insuficiente/muy corto (ej. solo contiene la figura/foto, la leyenda "sigue leyendo..." o viñetas cortas)
             const contentTextClean = (contenidoOriginal || '').replace(/<[^>]*>/g, '').trim();
-            const esLista = (contenidoOriginal || '').trim().startsWith('<ul') || 
-                            (contenidoOriginal || '').trim().startsWith('<ol') || 
-                            (contenidoOriginal || '').includes('<li>');
-            const esIncompleto = (contenidoOriginal || '').includes("class='more'") || 
-                                 (contenidoOriginal || '').includes('class="more"') ||
-                                 contentTextClean.toLowerCase().includes('sigue leyendo') || 
-                                 contentTextClean.toLowerCase().includes('leer más') || 
-                                 contentTextClean.toLowerCase().includes('leer mas') || 
-                                 contentTextClean.endsWith('...') || 
-                                 contentTextClean.endsWith('…');
+            const esLista = (contenidoOriginal || '').trim().startsWith('<ul') ||
+              (contenidoOriginal || '').trim().startsWith('<ol') ||
+              (contenidoOriginal || '').includes('<li>');
+            const esIncompleto = (contenidoOriginal || '').includes("class='more'") ||
+              (contenidoOriginal || '').includes('class="more"') ||
+              contentTextClean.toLowerCase().includes('sigue leyendo') ||
+              contentTextClean.toLowerCase().includes('leer más') ||
+              contentTextClean.toLowerCase().includes('leer mas') ||
+              contentTextClean.endsWith('...') ||
+              contentTextClean.endsWith('…');
             const tieneContenidoSuficiente = contenidoOriginal && contentTextClean.length > 400 && !esIncompleto && !esLista;
             if ((!imagenUrl || !tieneContenidoSuficiente) && item.link) {
               try {
@@ -851,23 +867,23 @@ async function procesarCampana(campanaId) {
                   },
                   signal: AbortSignal.timeout(10000)
                 });
-                
+
                 if (responsePage.status !== 200) {
                   console.warn(`Llamada inicial al artículo falló con estado ${responsePage.status}. Intentando sin cabeceras...`);
                   responsePage = await fetch(item.link, {
                     signal: AbortSignal.timeout(10000)
                   });
                 }
-                
+
                 if (!responsePage.ok || responsePage.status !== 200) {
                   throw new Error(`HTTP ${responsePage.status}`);
                 }
-                
+
                 const htmlPage = await responsePage.text();
                 const $page = cheerio.load(htmlPage);
 
                 // Intentar obtener el título completo si el original está incompleto o truncado
-                let scrapedTitle = $page('meta[property="og:title"]').attr('content') 
+                let scrapedTitle = $page('meta[property="og:title"]').attr('content')
                   || $page('meta[name="twitter:title"]').attr('content')
                   || $page('title').text().replace(/\s*-\s*ESPN\s*$/i, '').trim();
 
@@ -875,32 +891,32 @@ async function procesarCampana(campanaId) {
                   console.log(`Título original incompleto o cortado ("${item.title}"). Reemplazado por el de la web: "${scrapedTitle}"`);
                   item.title = scrapedTitle;
                 }
-                
+
                 // 1. Si no tenemos imagen destacada, intentamos extraerla
                 if (!imagenUrl) {
-                  let scrapedImg = $page('meta[property="og:image"]').attr('content') 
+                  let scrapedImg = $page('meta[property="og:image"]').attr('content')
                     || $page('meta[name="twitter:image"]').attr('content');
-                    
+
                   if (!scrapedImg) {
                     const wpPostImg = $page('.wp-post-image').first();
                     if (wpPostImg.length) {
-                      scrapedImg = wpPostImg.attr('data-lazy-src') 
-                        || wpPostImg.attr('data-src') 
-                        || wpPostImg.attr('data-original') 
+                      scrapedImg = wpPostImg.attr('data-lazy-src')
+                        || wpPostImg.attr('data-src')
+                        || wpPostImg.attr('data-original')
                         || wpPostImg.attr('src');
                     }
                   }
-                  
+
                   if (!scrapedImg) {
                     const firstArtImg = $page('article img').first();
                     if (firstArtImg.length) {
-                      scrapedImg = firstArtImg.attr('data-lazy-src') 
-                        || firstArtImg.attr('data-src') 
-                        || firstArtImg.attr('data-original') 
+                      scrapedImg = firstArtImg.attr('data-lazy-src')
+                        || firstArtImg.attr('data-src')
+                        || firstArtImg.attr('data-original')
                         || firstArtImg.attr('src');
                     }
                   }
-                  
+
                   if (scrapedImg && esImagenValida(scrapedImg)) {
                     imagenUrl = scrapedImg;
                     console.log(`Imagen destacada recuperada en web original: ${imagenUrl}`);
@@ -917,18 +933,18 @@ async function procesarCampana(campanaId) {
                     '.article-body',
                     '.StoryTextContainer',
                     '.ms-article-content',
-                    '.entry-content', 
-                    '.post-content', 
-                    '.entry-body', 
-                    '.post-body', 
-                    '.noticia-contenido', 
-                    '.contenido', 
-                    '.cuerpo-noticia', 
-                    '.cuerpo', 
-                    '.nota-contenido', 
-                    '.nota', 
-                    '.newsfull__body', 
-                    'article', 
+                    '.entry-content',
+                    '.post-content',
+                    '.entry-body',
+                    '.post-body',
+                    '.noticia-contenido',
+                    '.contenido',
+                    '.cuerpo-noticia',
+                    '.cuerpo',
+                    '.nota-contenido',
+                    '.nota',
+                    '.newsfull__body',
+                    'article',
                     '.content'
                   ];
                   for (const selector of bodySelectors) {
@@ -966,7 +982,7 @@ async function procesarCampana(campanaId) {
                     const $page = cheerio.load(htmlPage);
 
                     // Intentar obtener el título completo si el original está incompleto o truncado
-                    let scrapedTitle = $page('meta[property="og:title"]').attr('content') 
+                    let scrapedTitle = $page('meta[property="og:title"]').attr('content')
                       || $page('meta[name="twitter:title"]').attr('content')
                       || $page('title').text().replace(/\s*-\s*ESPN\s*$/i, '').trim();
 
@@ -977,20 +993,20 @@ async function procesarCampana(campanaId) {
 
                     // 1. Si falta la imagen, buscarla vía proxy
                     if (!imagenUrl) {
-                      let scrapedImg = $page('meta[property="og:image"]').attr('content') 
+                      let scrapedImg = $page('meta[property="og:image"]').attr('content')
                         || $page('meta[name="twitter:image"]').attr('content')
                         || $page('meta[property="twitter:image"]').attr('content');
-                        
+
                       if (!scrapedImg) {
                         const wpPostImg = $page('.wp-post-image').first();
                         if (wpPostImg.length) {
-                          scrapedImg = wpPostImg.attr('data-lazy-src') 
-                            || wpPostImg.attr('data-src') 
-                            || wpPostImg.attr('data-original') 
+                          scrapedImg = wpPostImg.attr('data-lazy-src')
+                            || wpPostImg.attr('data-src')
+                            || wpPostImg.attr('data-original')
                             || wpPostImg.attr('src');
                         }
                       }
-                      
+
                       if (scrapedImg && esImagenValida(scrapedImg)) {
                         imagenUrl = scrapedImg;
                         console.log(`Imagen destacada recuperada vía Google Translate Proxy: ${imagenUrl}`);
@@ -1005,18 +1021,18 @@ async function procesarCampana(campanaId) {
                         '.article-body',
                         '.StoryTextContainer',
                         '.ms-article-content',
-                        '.entry-content', 
-                        '.post-content', 
-                        '.entry-body', 
-                        '.post-body', 
-                        '.noticia-contenido', 
-                        '.contenido', 
-                        '.cuerpo-noticia', 
-                        '.cuerpo', 
-                        '.nota-contenido', 
-                        '.nota', 
-                        '.newsfull__body', 
-                        'article', 
+                        '.entry-content',
+                        '.post-content',
+                        '.entry-body',
+                        '.post-body',
+                        '.noticia-contenido',
+                        '.contenido',
+                        '.cuerpo-noticia',
+                        '.cuerpo',
+                        '.nota-contenido',
+                        '.nota',
+                        '.newsfull__body',
+                        'article',
                         '.content'
                       ];
                       for (const selector of bodySelectors) {
@@ -1042,18 +1058,18 @@ async function procesarCampana(campanaId) {
             if (contenidoOriginal) {
               try {
                 const $ = cheerio.load(contenidoOriginal);
-                
+
                 // 1. Quitar scripts, iframes y elementos secundarios no narrativos (asides)
                 $('script').remove();
                 $('iframe').remove();
                 $('aside').remove(); // Quitar elementos flotantes de recomendación, widgets y tablas anexas
-                
+
                 // 2. Quitar anuncios, widgets comunes, bloques de compartir, etiquetas, firmas, metadatos de autor y bloques de productos/compra (ej. Tiendanimal)
                 $('ins.adsbygoogle, .ads, .publicidad, .anuncio, .advertisement, .sharedaddy, .social-share, .jp-relatedposts, .newsfull__share, .newsfull__tags, .wp-block-lazyblock-leer-mas, .tags, .relacionadas, .related-posts, .tag-links, .tags-links, .entry-tags, .post-tags, .news-tags, .post-related, .related-posts-container, .ms-apb, .ms-ap, .ad-calc-data, [data-msnt-label="Publicidad"], [class*="ms-apb"], [class*="ms-ap"], msnt-survey-promo, msnt-comments-promo, section[data-widget="image"], section.relatedContent, section[data-widget="related-content"], msnt-driver-rating-widget-skeleton, msnt-driver-rating-widget, .outstream_partner, #ms-piano_article-prebanner, .related-container, .Newsletter, .sponsorHead, .inner-card-m, .related-content, #newsletter-clarin, .comments, #taboola-below-article-thumbnails, .article-meta, .content-reactions, .byline-wrap, .socialAuthorContainer, .authorBox, .AuthorName, .title-comments, #comments, figcaption, .product, .products, .woocommerce, .wc-block-grid, .related.products, .widget, .btn-buy, .add_to_cart_button, .breadcrumbs, #breadcrumbs').remove();
-                
+
                 // 3. Quitar imágenes internas del cuerpo (para dejar solo la imagen destacada principal)
                 $('img').remove();
-                
+
                 // 4. Convertir todos los hipervínculos <a> en texto plano
                 $('a').each((i, el) => {
                   const text = $(el).text();
@@ -1065,40 +1081,40 @@ async function procesarCampana(campanaId) {
                   const text = $(el).text().trim();
                   const textLower = text.toLowerCase();
                   if (
-                    (textLower.startsWith('lee también') || textLower.startsWith('lee tambien') || 
-                     textLower.startsWith('mirá también') || textLower.startsWith('mira tambien') || 
-                     textLower.includes('mirá también') || textLower.includes('mira tambien') || 
-                     textLower.startsWith('mirá además') || textLower.startsWith('mira ademas')) && 
+                    (textLower.startsWith('lee también') || textLower.startsWith('lee tambien') ||
+                      textLower.startsWith('mirá también') || textLower.startsWith('mira tambien') ||
+                      textLower.includes('mirá también') || textLower.includes('mira tambien') ||
+                      textLower.startsWith('mirá además') || textLower.startsWith('mira ademas')) &&
                     text.length < 350
                   ) {
                     $(el).remove();
                   }
                   if (
-                    (textLower === 'temas' || textLower === 'temas:' || textLower.startsWith('temas ')) && 
+                    (textLower === 'temas' || textLower === 'temas:' || textLower.startsWith('temas ')) &&
                     text.length < 200
                   ) {
                     $(el).remove();
                   }
                   if (
-                    (textLower.includes('comentar las notas de olé') || textLower === 'comentarios') && 
+                    (textLower.includes('comentar las notas de olé') || textLower === 'comentarios') &&
                     text.length < 200
                   ) {
                     $(el).remove();
                   }
                 });
-                
+
                 // Obtener el HTML limpio
                 let cleanedHtml = $.html();
-                
+
                 // 5. Remover firmas de autor, agencias de fotos y leyendas no deseadas en el texto
                 const regexCredito = /\s*\((Foto|EFE|AP|Reuters|Télam|Telam|Gentileza|Instagram|AFP|Getty|Facebook|Twitter|X|Web|Difusión|Archivo)[\s/:][^)]+\)/gi;
                 cleanedHtml = cleanedHtml.replace(regexCredito, '');
-                
+
                 cleanedHtml = cleanedHtml.replace(/<p[^>]*>La entrada.*?se publicó primero en.*?<\/p>/gi, '');
                 cleanedHtml = cleanedHtml.replace(/seguir leyendo/gi, '');
                 cleanedHtml = cleanedHtml.replace(/leer más/gi, '');
                 cleanedHtml = cleanedHtml.replace(/continúa leyendo/gi, '');
-                
+
                 contenidoOriginal = cleanedHtml.trim();
               } catch (cleanErr) {
                 console.error('Error al limpiar marcado del contenido:', cleanErr);
@@ -1190,13 +1206,13 @@ async function procesarCampana(campanaId) {
         const ahora = new Date();
         const frecuencia = campana.frecuencia_minutos || 60;
         let fechaUltimaEjecucion = ahora;
-        
+
         // Si la frecuencia es mayor a 12 horas (720 minutos), se calcula un desfase en la base de datos para que reintente en 12 horas.
         // De lo contrario, se guarda 'ahora' para reintentar en su frecuencia normal.
         if (frecuencia > 720) {
           fechaUltimaEjecucion = new Date(ahora.getTime() - (frecuencia - 720) * 60 * 1000);
         }
-        
+
         db.run('UPDATE campanas SET ultima_ejecucion = ? WHERE id = ?', [fechaUltimaEjecucion.toISOString(), campana.id], () => {
           reject(error);
         });
@@ -1209,7 +1225,7 @@ async function procesarCampana(campanaId) {
 function purgarNoticiasAntiguas(dias = 5) {
   try {
     const fechaLimite = new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString();
-    db.run('DELETE FROM noticias WHERE fecha < ?', [fechaLimite], function(err) {
+    db.run('DELETE FROM noticias WHERE fecha < ?', [fechaLimite], function (err) {
       if (err) {
         console.error(`Error al purgar noticias antiguas (> ${dias} días):`, err.message);
       } else if (this && this.changes > 0) {
@@ -1225,7 +1241,7 @@ function purgarNoticiasAntiguas(dias = 5) {
 // Programador automático de cron de campañas
 function inicializarCronCampanas() {
   // Limpiar duplicados / posts sin portada y purgar noticias viejas en el arranque
-  limpiarNoticiasDuplicadasYSinImagen().catch(() => {});
+  limpiarNoticiasDuplicadasYSinImagen().catch(() => { });
   purgarNoticiasAntiguas(5);
 
   // Cancelar tareas existentes
@@ -1250,7 +1266,7 @@ function inicializarCronCampanas() {
       // WPeMatico cron expression (ej: cada X minutos)
       const minutos = campana.frecuencia_minutos;
       let cronExpr = `*/${minutos} * * * *`;
-      
+
       // Ajustar si minutos son mayores a 59
       if (minutos >= 60) {
         const horas = Math.floor(minutos / 60);
@@ -1277,7 +1293,7 @@ if (!process.env.VERCEL) {
 app.get('/api/cron', async (req, res) => {
   console.log('Ejecutando Cron Job de Importación desde /api/cron...');
   purgarNoticiasAntiguas(5);
-  
+
   db.all('SELECT id, frecuencia_minutos, ultima_ejecucion, estado FROM campanas WHERE estado = \'activa\'', async (err, campanas) => {
     if (err) {
       console.error('Error en cron al consultar campañas:', err.message);
@@ -1370,7 +1386,7 @@ async function getCategoriasConfigFromCloud() {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 2000); // 2s timeout
-    
+
     const kvRes = await fetch('https://keyvalue.immanuel.co/api/KeyVal/GetValue/nwoxgbkq/categorias_config', {
       signal: controller.signal
     });
@@ -1569,7 +1585,7 @@ async function construirHomeBundle() {
 
   // Refrescar config de categorías en la nube en segundo plano sin bloquear el TTFB del Home
   if (!cachedCategoriasConfig || (now - cachedCategoriasConfigTime >= CACHE_TTL_MS)) {
-    getCategoriasConfigFromCloud().catch(() => {});
+    getCategoriasConfigFromCloud().catch(() => { });
   }
 
   const cloudConfigWrapper = cachedCategoriasConfig || { format: 'new', data: {} };
@@ -1980,13 +1996,13 @@ app.post('/api/admin/cambiar-password', async (req, res) => {
 // Obtener estadísticas del dashboard
 app.get('/api/admin/estadisticas', (req, res) => {
   const stats = {};
-  
+
   db.get("SELECT COUNT(*) as count FROM noticias WHERE DATE(fecha) = DATE('now')", (err, row) => {
     stats.noticiasHoy = row ? row.count : 0;
-    
+
     db.get("SELECT COUNT(*) as count FROM noticias WHERE estado = 'borrador'", (err, row) => {
       stats.borradores = row ? row.count : 0;
-      
+
       db.get("SELECT SUM(visitas) as total FROM noticias", (err, row) => {
         stats.lecturasTotales = row && row.total ? row.total : 0;
         res.json(stats);
@@ -2020,7 +2036,7 @@ app.post('/api/admin/noticias', async (req, res) => {
   db.run(`
     INSERT INTO noticias (titulo, contenido, copete, autor, fecha, categoria_id, imagen_url, estado)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `, [String(titulo).trim(), contenido, copete, autor, fecha, categoria_id, String(imagen_url).trim(), estado], function(err) {
+  `, [String(titulo).trim(), contenido, copete, autor, fecha, categoria_id, String(imagen_url).trim(), estado], function (err) {
     if (err) return res.status(500).json({ error: err.message });
     invalidarCachePublico();
     res.json({ id: this.lastID, message: 'Noticia creada con éxito' });
@@ -2088,7 +2104,7 @@ app.post('/api/admin/campanas', (req, res) => {
   db.run(`
     INSERT INTO campanas (nombre, url_feed, categoria_id, frecuencia_minutos, limite_por_ejecucion, estado, auto_reformular, auto_publicar)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `, [nombre, url_feed, categoria_id, frecuencia_minutos, limite_por_ejecucion, estadoFinal, auto_reformular, auto_publicar], function(err) {
+  `, [nombre, url_feed, categoria_id, frecuencia_minutos, limite_por_ejecucion, estadoFinal, auto_reformular, auto_publicar], function (err) {
     if (err) return res.status(500).json({ error: err.message });
     inicializarCronCampanas(); // Recargar programaciones cron
     res.json({ id: this.lastID, message: 'Campaña creada con éxito' });
@@ -2123,14 +2139,14 @@ app.delete('/api/admin/campanas/:id', (req, res) => {
 // Ejecutar campaña manualmente (Streaming para evitar Error 504 de Vercel)
 app.post('/api/admin/campanas/:id/ejecutar', async (req, res) => {
   const id = req.params.id;
-  
+
   // Vercel cierra la conexión si no hay respuesta en 10s (504).
   // Escribimos los headers y enviamos espacios (JSON válido) para mantenerla viva.
   res.writeHead(200, {
     'Content-Type': 'application/json',
     'Transfer-Encoding': 'chunked'
   });
-  
+
   const keepAlive = setInterval(() => {
     res.write(' ');
   }, 3000);
@@ -2150,12 +2166,12 @@ app.post('/api/admin/campanas/:id/ejecutar', async (req, res) => {
 // Endpoint de reformulación por IA manual (para revisar borradores o importar manualmente)
 app.post('/api/admin/reformular', async (req, res) => {
   const { titulo, contenido } = req.body;
-  
+
   // Obtener la clave API de la base de datos
   db.get("SELECT valor FROM configuraciones WHERE clave = 'gemini_api_key'", async (err, row) => {
     if (err) return res.status(500).json({ error: err.message });
     const apiKey = row ? row.valor : '';
-    
+
     try {
       const reformulado = await reformularNoticia(titulo, contenido, apiKey);
       res.json(reformulado);
@@ -2179,7 +2195,7 @@ app.get('/api/admin/configuraciones', (req, res) => {
 app.post('/api/admin/configuraciones', (req, res) => {
   const configs = req.body || {};
   const stmt = db.prepare('INSERT OR REPLACE INTO configuraciones (clave, valor) VALUES (?, ?)');
-  
+
   db.serialize(() => {
     Object.keys(configs).forEach((key) => {
       if (key === 'admin_password_hash') return;
@@ -2653,13 +2669,13 @@ app.post('/api/admin/publicidades', (req, res) => {
   cachedPublicidadesConfig = null; // Invalida caché
   invalidarCachePublico();
   const { nombre, tipo, formato, url_archivo, url_destino, activo } = req.body;
-  
+
   db.all('SELECT * FROM publicidades ORDER BY id DESC', async (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
-    
+
     let currentAds = await getPublicidadesFromCloud(rows);
     const newId = currentAds.length > 0 ? Math.max(...currentAds.map(a => a.id)) + 1 : 1;
-    
+
     const newAd = {
       id: newId,
       nombre,
@@ -2669,17 +2685,17 @@ app.post('/api/admin/publicidades', (req, res) => {
       url_destino,
       activo: parseInt(activo, 10) || 0
     };
-    
+
     currentAds.unshift(newAd); // Agregar al inicio
-    
+
     // Guardar en la nube
     await savePublicidadesToCloud(currentAds);
-    
+
     // Guardar localmente
     db.run(`
       INSERT INTO publicidades (id, nombre, tipo, formato, url_archivo, url_destino, activo)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `, [newId, nombre, tipo, formato, url_archivo, url_destino, activo], function(dbErr) {
+    `, [newId, nombre, tipo, formato, url_archivo, url_destino, activo], function (dbErr) {
       res.json({ id: newId, message: 'Publicidad creada con éxito' });
     });
   });
@@ -2691,12 +2707,12 @@ app.put('/api/admin/publicidades/:id', (req, res) => {
   invalidarCachePublico();
   const id = parseInt(req.params.id, 10);
   const { nombre, tipo, formato, url_archivo, url_destino, activo } = req.body;
-  
+
   db.all('SELECT * FROM publicidades ORDER BY id DESC', async (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
-    
+
     let currentAds = await getPublicidadesFromCloud(rows);
-    
+
     let adIndex = currentAds.findIndex(a => a.id === id);
     if (adIndex !== -1) {
       currentAds[adIndex] = {
@@ -2719,10 +2735,10 @@ app.put('/api/admin/publicidades/:id', (req, res) => {
         activo: parseInt(activo, 10) || 0
       });
     }
-    
+
     // Guardar en la nube
     await savePublicidadesToCloud(currentAds);
-    
+
     // Actualizar localmente
     db.run(`
       UPDATE publicidades
@@ -2739,16 +2755,16 @@ app.delete('/api/admin/publicidades/:id', (req, res) => {
   cachedPublicidadesConfig = null; // Invalida caché
   invalidarCachePublico();
   const id = parseInt(req.params.id, 10);
-  
+
   db.all('SELECT * FROM publicidades ORDER BY id DESC', async (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
-    
+
     let currentAds = await getPublicidadesFromCloud(rows);
     currentAds = currentAds.filter(a => a.id !== id);
-    
+
     // Guardar en la nube
     await savePublicidadesToCloud(currentAds);
-    
+
     // Borrar localmente
     db.run('DELETE FROM publicidades WHERE id = ?', [id], (dbErr) => {
       res.json({ message: 'Publicidad eliminada con éxito' });
@@ -2764,10 +2780,10 @@ app.put('/api/admin/categorias/:id', (req, res) => {
   invalidarCachePublico();
   const id = parseInt(req.params.id, 10);
   const { diseno_home, limite_home, posicion_home, orden } = req.body;
-  
+
   db.all('SELECT * FROM categorias', async (err, categoriasList) => {
     if (err) return res.status(500).json({ error: err.message });
-    
+
     const categoryRow = categoriasList.find(c => c.id === id);
     if (!categoryRow) return res.status(404).json({ error: 'Categoría no encontrada' });
 
